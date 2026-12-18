@@ -153,9 +153,9 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
         username_text = f"@{username.lstrip('@')}" if username else "ندارد"
         await _answer(
             message,
-            "👤 پروفایل شما\\n\\n"
-            f"🆔 آیدی عددی: `{user.id}`\\n"
-            f"🔗 نام کاربری: {username_text}\\n"
+            "👤 پروفایل شما\n\n"
+            f"🆔 آیدی عددی: `{user.id}`\n"
+            f"🔗 نام کاربری: {username_text}\n"
             f"🌐 پلتفرم: {platform_label}",
         )
 
@@ -252,9 +252,9 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
             username_text = f"@{username.lstrip('@')}" if username else "ندارد"
             await _answer(
                 message,
-                "👤 پروفایل شما\\n\\n"
-                f"🆔 آیدی عددی: `{user.id}`\\n"
-                f"🔗 نام کاربری: {username_text}\\n"
+                "👤 پروفایل شما\n\n"
+                f"🆔 آیدی عددی: `{user.id}`\n"
+                f"🔗 نام کاربری: {username_text}\n"
                 f"🌐 پلتفرم: {platform_label}",
                 reply_markup=main_keyboard(),
             )
