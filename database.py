@@ -27,6 +27,7 @@ class BotRecord(Base):
     encrypted_token: Mapped[str] = mapped_column(Text)
     token_fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_admin_banned: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
@@ -109,6 +110,17 @@ class PlatformUser(Base):
     message_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class BotWarning(Base):
+    __tablename__ = "bot_warnings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bot_id: Mapped[int] = mapped_column(ForeignKey("managed_bots.id", ondelete="CASCADE"), index=True)
+    warning_number: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Database:
     def __init__(self, url: str):
         if url.startswith("postgres://"):
@@ -136,6 +148,11 @@ class Database:
                 "ALTER TABLE managed_bots "
                 "ADD COLUMN platform VARCHAR(32) NOT NULL DEFAULT 'bale'"
             )
+        if "is_admin_banned" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE managed_bots "
+                "ADD COLUMN is_admin_banned BOOLEAN NOT NULL DEFAULT FALSE"
+            )
 
     async def initialize(self):
         async with self.engine.begin() as conn:
@@ -151,6 +168,17 @@ class Database:
             if platform:
                 query = query.where(BotRecord.platform == platform)
             rows = await session.scalars(query.order_by(BotRecord.id))
+            return list(rows)
+
+    async def list_all_bots(self, platform: str | None = None, offset=0, limit=8):
+        async with self.sessions() as session:
+            query = select(BotRecord)
+            if platform:
+                query = query.where(BotRecord.platform == str(platform))
+            rows = await session.scalars(
+                query.order_by(BotRecord.created_at.desc(), BotRecord.id.desc())
+                .offset(max(0, int(offset))).limit(max(1, min(int(limit), 30)))
+            )
             return list(rows)
 
     async def bot_counts(self, owner_id: str, platform: str):
@@ -244,6 +272,68 @@ class Database:
                     f"ربات ثبت شد؛ چون سقف {active_limit} ربات فعال پر است، "
                     "فعلاً خاموش ذخیره شد. از فهرست ربات‌ها بعداً روشنش کن."
                 ), row.id
+
+    async def set_admin_banned(self, bot_id, banned=True):
+        async with self.sessions() as session:
+            row = await session.get(BotRecord, int(bot_id))
+            if row is None:
+                return None
+            row.is_admin_banned = bool(banned)
+            await session.commit()
+            return row
+
+    async def add_bot_warning(self, bot_id, reason):
+        async with self.sessions() as session:
+            async with session.begin():
+                record = await session.get(BotRecord, int(bot_id))
+                if record is None:
+                    return None, 0, False
+                count = await session.scalar(
+                    select(func.count()).select_from(BotWarning).where(BotWarning.bot_id == int(bot_id))
+                )
+                number = int(count or 0) + 1
+                warning = BotWarning(
+                    bot_id=int(bot_id), warning_number=number,
+                    reason=str(reason).strip(),
+                )
+                session.add(warning)
+                if number >= 3:
+                    record.is_admin_banned = True
+                await session.flush()
+                return warning.id, number, number >= 3
+
+    async def pending_bot_warnings(self, platform, limit=100):
+        async with self.sessions() as session:
+            rows = await session.execute(
+                select(BotWarning, BotRecord)
+                .join(BotRecord, BotRecord.id == BotWarning.bot_id)
+                .where(BotRecord.platform == str(platform), BotWarning.delivered_at.is_(None))
+                .order_by(BotWarning.id).limit(max(1, min(int(limit), 500)))
+            )
+            return list(rows)
+
+    async def mark_bot_warning_delivered(self, warning_id):
+        async with self.sessions() as session:
+            row = await session.get(BotWarning, int(warning_id))
+            if row is None or row.delivered_at is not None:
+                return False
+            row.delivered_at = datetime.now(timezone.utc)
+            await session.commit()
+            return True
+
+    async def bot_warning_count(self, bot_id):
+        async with self.sessions() as session:
+            count = await session.scalar(
+                select(func.count()).select_from(BotWarning).where(BotWarning.bot_id == int(bot_id))
+            )
+            return int(count or 0)
+
+    async def list_bot_warnings(self, bot_id):
+        async with self.sessions() as session:
+            rows = await session.scalars(
+                select(BotWarning).where(BotWarning.bot_id == int(bot_id)).order_by(BotWarning.id)
+            )
+            return list(rows)
 
     async def set_active(self, bot_id, owner_id, active):
         async with self.sessions() as session:

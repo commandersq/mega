@@ -142,6 +142,11 @@ class BotManager:
         return record
 
     async def start_record(self, record):
+        record = await self.db.get_bot(record.id)
+        if record is None:
+            raise RuntimeError("ربات در دیتابیس پیدا نشد.")
+        if getattr(record, "is_admin_banned", False):
+            raise RuntimeError("این ربات توسط مدیریت ربات‌ساز مسدود شده است.")
         lock = self._start_locks.setdefault(record.id, asyncio.Lock())
         async with lock:
             current = self.running.get(record.id)
@@ -277,6 +282,8 @@ class BotManager:
         record = await self.get_owned_record(bot_id, owner_id)
         if not record:
             return False, "ربات موردنظر پیدا نشد یا متعلق به شما نیست."
+        if getattr(record, "is_admin_banned", False):
+            return False, "⛔ این ربات توسط مدیریت ربات‌ساز مسدود شده و قابل راه‌اندازی نیست."
         try:
             _, active_count = await self.db.bot_counts(owner_id, record.platform)
             if not record.is_active and active_count >= MAX_ACTIVE_BOTS_PER_USER:
@@ -293,6 +300,8 @@ class BotManager:
         record = await self.get_owned_record(bot_id, owner_id)
         if not record:
             return False, "ربات موردنظر پیدا نشد یا متعلق به شما نیست."
+        if getattr(record, "is_admin_banned", False):
+            return False, "⛔ این ربات توسط مدیریت ربات‌ساز مسدود شده و قابل راه‌اندازی نیست."
         _, active_count = await self.db.bot_counts(owner_id, record.platform)
         if not record.is_active and active_count >= MAX_ACTIVE_BOTS_PER_USER:
             return False, f"⛔ فقط {MAX_ACTIVE_BOTS_PER_USER} ربات می‌تواند هم‌زمان فعال باشد. ابتدا یکی را متوقف کن."
@@ -306,6 +315,47 @@ class BotManager:
             await self.db.set_active(record.id, owner_id, False)
             return False, "راه‌اندازی مجدد ناموفق بود. توکن و وضعیت سرویس پلتفرم را بررسی کن."
 
+    async def moderate_bot(self, bot_id, banned=True):
+        record = await self.db.set_admin_banned(int(bot_id), bool(banned))
+        if record is None:
+            return False, "ربات پیدا نشد."
+        if banned:
+            await self.stop(record.id)
+            return True, f"ربات #{record.id} به‌صورت مدیریتی مسدود شد."
+        if record.is_active:
+            try:
+                await self.start_record(record)
+                return True, f"مسدودیت مدیریتی ربات #{record.id} برداشته شد و اجرای آن شروع شد."
+            except Exception:
+                logger.exception("Could not resume unbanned managed bot id=%s", record.id)
+                return True, f"مسدودیت ربات #{record.id} برداشته شد؛ اما اجرای آن ناموفق بود."
+        return True, f"مسدودیت مدیریتی ربات #{record.id} برداشته شد. مالک می‌تواند آن را روشن کند."
+
+    async def flush_pending_bot_warnings(self, platform):
+        sender = self.main_bots.get(platform)
+        if sender is None:
+            return 0
+        delivered = 0
+        pending = await self.db.pending_bot_warnings(platform)
+        for warning, record in pending:
+            notice = (
+                f"⚠️ اخطار {warning.warning_number}/3 برای ربات شما\n"
+                f"شناسه ربات: #{record.id}\n"
+                f"دلیل: {warning.reason}\n"
+            )
+            if warning.warning_number >= 3:
+                notice += "⛔ با ثبت اخطار سوم، ربات شما توسط مدیریت ربات‌ساز مسدود شده است."
+            try:
+                await sender.send_message(record.owner_id, notice)
+                await self.db.mark_bot_warning_delivered(warning.id)
+                delivered += 1
+            except Exception:
+                logger.warning(
+                    "Could not deliver queued moderation warning: bot_id=%s warning_id=%s platform=%s",
+                    record.id, warning.id, platform, exc_info=True
+                )
+        return delivered
+
     async def stop_all(self):
         for bot_id in list(self.running):
             await self.stop(bot_id)
@@ -313,7 +363,10 @@ class BotManager:
     async def restore_active(self):
         async with self.db.sessions() as session:
             rows = await session.scalars(
-                select(BotRecord).where(BotRecord.is_active.is_(True))
+                select(BotRecord).where(
+                    BotRecord.is_active.is_(True),
+                    BotRecord.is_admin_banned.is_(False),
+                )
             )
             records = list(rows)
 

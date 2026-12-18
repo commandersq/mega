@@ -104,7 +104,7 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
     def owner_root_keyboard():
         return owner_keyboard([
             ("👥 لیست کاربران",),
-            ("🤖 لیست ربات‌های من",),
+            ("🤖 مدیریت ربات‌ها",),
             ("🛡 بن کاربر", "♻️ آنبن کاربر"),
             ("✉️ پیام شخصی", "📊 آمار کاربران"),
             ("📢 پیام همگانی",),
@@ -215,37 +215,78 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
             )
         return sent, failed, skipped, details
 
-    async def show_owner_bots(message):
-        # The owner has a different numeric ID on each messenger.
-        records = []
-        for owner_platform in ("bale", "splus", "telegram"):
-            platform_owner_id = OWNER_IDS.get(owner_platform)
-            if platform_owner_id:
-                records.extend(
-                    await manager.db.list_bots(platform_owner_id, platform=owner_platform)
-                )
-        if not records:
-            await _answer(
-                message,
-                "هنوز رباتی برای حساب‌های مالک در بله، سروش یا تلگرام ثبت نشده است.",
-                reply_markup=owner_root_keyboard(),
-            )
-            return
-        lines = ["🤖 فهرست ربات‌های شما در همه پیام‌رسان‌ها", ""]
-        for record in records:
-            name = record.username or record.display_name or f"ربات {record.id}"
-            running = manager.running.get(record.id)
-            is_running = bool(running and not running[1].done())
-            status = "🟢 در حال اجرا" if is_running else ("🟡 فعال در تنظیمات" if record.is_active else "⚫ متوقف")
-            lines.append(
-                f"#{record.id} | {PLATFORM_LABELS.get(record.platform, record.platform)} | "
-                f"{name} | {status}"
-            )
+    async def show_owner_bot_categories(message):
         await _answer(
             message,
-            "\n".join(lines),
-            reply_markup=owner_root_keyboard(),
+            "🤖 مدیریت ربات‌های ساخته‌شده\nدسته‌بندی موردنظر را انتخاب کن:",
+            reply_markup=owner_keyboard([
+                ("🌐 همه ربات‌ها",),
+                ("ربات‌های بله", "ربات‌های تلگرام"),
+                ("ربات‌های روبیکا", "ربات‌های سروش"),
+                ("↩️ بازگشت به پنل مالک",),
+            ]),
         )
+
+    async def show_managed_bots(message, selected_platform=None, offset=0):
+        records = await manager.db.list_all_bots(selected_platform, offset=offset, limit=8)
+        if not records:
+            await _answer(message, "در این دسته هنوز رباتی ثبت نشده است.", reply_markup=owner_root_keyboard())
+            return
+        rows = []
+        for record in records:
+            name = record.username or record.display_name or f"ربات {record.id}"
+            label = PLATFORM_LABELS.get(record.platform, record.platform)
+            rows.append((f"🤖 #{record.id} | {label} | {name}",))
+        nav = []
+        if offset:
+            nav.append("⬅️ صفحه قبل")
+        if len(records) == 8:
+            nav.append("صفحه بعد ➡️")
+        if nav:
+            rows.append(tuple(nav))
+        rows.append(("↩️ بازگشت به دسته‌بندی",))
+        manager.set_state(platform, str(message.from_user.id),
+                          f"owner_managed_bots:{selected_platform or 'all'}:{offset}")
+        await _answer(message, "🤖 فهرست ربات‌ها\nبرای مدیریت، روی ربات موردنظر بزن:", reply_markup=owner_keyboard(rows))
+
+    async def show_managed_bot_detail(message, record):
+        running = manager.running.get(record.id)
+        live = bool(running and not running[1].done())
+        warning_count = await manager.db.bot_warning_count(record.id)
+        warnings = await manager.db.list_bot_warnings(record.id)
+        platform_name = PLATFORM_LABELS.get(record.platform, record.platform)
+        name = record.username or record.display_name or f"ربات {record.id}"
+        if record.is_admin_banned:
+            status = "⛔ مسدود توسط مدیریت"
+        elif live:
+            status = "🟢 در حال اجرا"
+        elif record.is_active:
+            status = "🟡 فعال ولی در حال اجرا نیست"
+        else:
+            status = "⚫ متوقف توسط مالک"
+        lines = [
+            "🛠 مدیریت ربات ساخته‌شده",
+            "",
+            f"شناسه ربات‌ساز: #{record.id}",
+            f"شناسه ربات: {record.bot_user_id}",
+            f"نام: {name}",
+            f"پیام‌رسان: {platform_name}",
+            f"شناسه سازنده: {record.owner_id}",
+            f"وضعیت: {status}",
+            f"اخطارها: {warning_count}/3",
+        ]
+        if warnings:
+            lines += ["", "📋 سابقه اخطارها:"]
+            for item in warnings[-3:]:
+                lines.append(f"{item.warning_number}/3 — {item.reason}")
+        rows = []
+        if record.is_admin_banned:
+            rows.append((f"♻️ رفع مسدودیت ربات #{record.id}",))
+        else:
+            rows.append((f"🚫 مسدودسازی ربات #{record.id}",))
+        rows.append((f"⚠️ ثبت اخطار برای ربات #{record.id}",))
+        rows.append(("↩️ بازگشت به فهرست ربات‌ها",))
+        await _answer(message, "\n".join(lines), reply_markup=owner_keyboard(rows))
 
     async def show_bot_list(message, uid):
         records = await manager.db.list_bots(uid, platform=platform)
@@ -396,8 +437,21 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
             if text == "🌐 کاربران همه پیام‌رسان‌ها":
                 await show_owner_users(message, None, 0)
                 return
-            if text == "🤖 لیست ربات‌های من":
-                await show_owner_bots(message)
+            if text == "🤖 مدیریت ربات‌ها":
+                manager.clear_state(platform, uid)
+                await show_owner_bot_categories(message)
+                return
+            if text == "🌐 همه ربات‌ها":
+                await show_managed_bots(message, None, 0)
+                return
+            bot_category_map = {
+                "ربات‌های بله": "bale",
+                "ربات‌های تلگرام": "telegram",
+                "ربات‌های روبیکا": "rubika",
+                "ربات‌های سروش": "splus",
+            }
+            if text in bot_category_map:
+                await show_managed_bots(message, bot_category_map[text], 0)
                 return
             if text == "📊 آمار کاربران":
                 counts = await manager.db.platform_user_counts()
@@ -429,6 +483,116 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                         ("همگانی به همه پیام‌رسان‌ها",),
                         ("انصراف",),
                     ]),
+                )
+                return
+
+            if state and state.startswith("owner_managed_bots:"):
+                _, selected, raw_offset = state.split(":", 2)
+                offset = int(raw_offset)
+                selected_platform = None if selected == "all" else selected
+                if text == "صفحه بعد ➡️":
+                    await show_managed_bots(message, selected_platform, offset + 8)
+                    return
+                if text == "⬅️ صفحه قبل":
+                    await show_managed_bots(message, selected_platform, max(0, offset - 8))
+                    return
+                if text == "↩️ بازگشت به دسته‌بندی":
+                    manager.clear_state(platform, uid)
+                    await show_owner_bot_categories(message)
+                    return
+                if text.startswith("🤖 #"):
+                    try:
+                        bot_id = int(text.split("|", 1)[0].replace("🤖 #", "").strip())
+                    except ValueError:
+                        await _answer(message, "شناسه ربات نامعتبر است.")
+                        return
+                    record = await manager.db.get_bot(bot_id)
+                    if record:
+                        manager.set_state(platform, uid, f"owner_managed_bot:{bot_id}")
+                        await show_managed_bot_detail(message, record)
+                    else:
+                        await _answer(message, "ربات پیدا نشد.", reply_markup=owner_root_keyboard())
+                    return
+
+            if state and state.startswith("owner_managed_bot:"):
+                try:
+                    bot_id = int(state.split(":", 1)[1])
+                except ValueError:
+                    manager.clear_state(platform, uid)
+                    await _answer(message, "شناسه ربات نامعتبر است.", reply_markup=owner_root_keyboard())
+                    return
+                record = await manager.db.get_bot(bot_id)
+                if not record:
+                    manager.clear_state(platform, uid)
+                    await _answer(message, "ربات پیدا نشد.", reply_markup=owner_root_keyboard())
+                    return
+                if text == f"🚫 مسدودسازی ربات #{bot_id}":
+                    ok, result = await manager.moderate_bot(bot_id, True)
+                    await _answer(message, result, reply_markup=owner_root_keyboard())
+                    manager.clear_state(platform, uid)
+                    return
+                if text == f"♻️ رفع مسدودیت ربات #{bot_id}":
+                    ok, result = await manager.moderate_bot(bot_id, False)
+                    await _answer(message, result, reply_markup=owner_root_keyboard())
+                    manager.clear_state(platform, uid)
+                    return
+                if text == f"⚠️ ثبت اخطار برای ربات #{bot_id}":
+                    manager.set_state(platform, uid, f"owner_warning_reason:{bot_id}")
+                    await _answer(message, "دلیل اخطار را بفرست. این دلیل برای سازندهٔ ربات ارسال و در سابقه ذخیره می‌شود.", reply_markup=owner_keyboard([("انصراف",)]))
+                    return
+                if text == "↩️ بازگشت به فهرست ربات‌ها":
+                    manager.clear_state(platform, uid)
+                    await show_managed_bots(message, None, 0)
+                    return
+
+            if state and state.startswith("owner_warning_reason:"):
+                try:
+                    bot_id = int(state.split(":", 1)[1])
+                except ValueError:
+                    manager.clear_state(platform, uid)
+                    await _answer(message, "شناسه ربات نامعتبر است.", reply_markup=owner_root_keyboard())
+                    return
+                if text == "انصراف":
+                    manager.clear_state(platform, uid)
+                    await _answer(message, "ثبت اخطار لغو شد.", reply_markup=owner_root_keyboard())
+                    return
+                if not text.strip():
+                    await _answer(message, "دلیل اخطار نمی‌تواند خالی باشد.")
+                    return
+                record = await manager.db.get_bot(bot_id)
+                if not record:
+                    manager.clear_state(platform, uid)
+                    await _answer(message, "ربات پیدا نشد.", reply_markup=owner_root_keyboard())
+                    return
+                warning_id, warning_number, auto_banned = await manager.db.add_bot_warning(bot_id, text.strip())
+                if not warning_id:
+                    manager.clear_state(platform, uid)
+                    await _answer(message, "ثبت اخطار ناموفق بود.", reply_markup=owner_root_keyboard())
+                    return
+                sender = manager.main_bots.get(record.platform)
+                delivery = "در صف ارسال قرار گرفت؛ پس از اتصال ربات مادر ارسال می‌شود."
+                if sender is not None:
+                    notice = (
+                        f"⚠️ اخطار {warning_number}/3 برای ربات شما\n"
+                        f"شناسه ربات: #{record.id}\n"
+                        f"دلیل: {text.strip()}\n"
+                    )
+                    if auto_banned:
+                        notice += "⛔ با ثبت اخطار سوم، ربات شما توسط مدیریت ربات‌ساز مسدود شده است."
+                    try:
+                        await sender.send_message(record.owner_id, notice)
+                        await manager.db.mark_bot_warning_delivered(warning_id)
+                        delivery = "برای سازنده ارسال شد."
+                    except Exception:
+                        logger.warning("Immediate moderation warning delivery failed for bot_id=%s", bot_id, exc_info=True)
+                if auto_banned:
+                    await manager.stop(bot_id)
+                manager.clear_state(platform, uid)
+                await _answer(
+                    message,
+                    f"اخطار {warning_number}/3 ثبت شد.\n{delivery}"
+                    + ("\n⛔ ربات با اخطار سوم به‌صورت خودکار مسدود شد." if auto_banned else ""),
+                    reply_markup=owner_root_keyboard(),
                 )
                 return
 

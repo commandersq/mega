@@ -45,6 +45,15 @@ async def _run_main_bot(token, platform, manager, logger):
             me = await asyncio.wait_for(bot.me(), timeout=25)
             register_main_handlers(bot, manager, platform)
             manager.main_bots[platform] = bot
+            try:
+                delivered_warnings = await manager.flush_pending_bot_warnings(platform)
+                if delivered_warnings:
+                    logger.info(
+                        "Delivered %s queued moderation warning(s) on platform=%s",
+                        delivered_warnings, platform
+                    )
+            except Exception:
+                logger.exception("Could not flush queued moderation warnings for platform=%s", platform)
 
             logger.info(
                 "Starting mother-bot polling: platform=%s username=@%s",
