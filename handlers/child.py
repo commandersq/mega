@@ -51,7 +51,7 @@ def _simple_keyboard(*labels):
     return kb.as_markup(resize_keyboard=True, is_persistent=True)
 
 
-def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager):
+def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager, platform="bale"):
     @bot.command("start")
     async def start(message):
         if not manager.claim_message(bot_id, message):
@@ -60,7 +60,10 @@ def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager):
         if not user:
             return
         await manager.db.record_message(bot_id, str(user.id))
-        if await manager.db.is_banned(bot_id, user.id):
+        if (
+            await manager.db.is_banned(bot_id, user.id)
+            or await manager.db.is_platform_user_banned(platform, user.id)
+        ):
             return
         await _answer(message, "سلام! به ربات خوش آمدید. 🤖")
         if str(user.id) == owner_id:
@@ -97,7 +100,10 @@ def register_child_handlers(bot: Bot, bot_id: int, owner_id: str, manager):
         uid = str(user.id)
         text = message.text.strip()
         await manager.db.record_message(bot_id, uid)
-        if await manager.db.is_banned(bot_id, uid):
+        if (
+            await manager.db.is_banned(bot_id, uid)
+            or await manager.db.is_platform_user_banned(platform, uid)
+        ):
             return
 
         is_owner = uid == owner_id
