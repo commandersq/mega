@@ -93,6 +93,22 @@ class BotTicket(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
+class PlatformUser(Base):
+    """People who have interacted with a Dkgap mother bot, grouped by messenger."""
+    __tablename__ = "platform_users"
+    __table_args__ = (UniqueConstraint("platform", "user_id", name="uq_platform_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    platform: Mapped[str] = mapped_column(String(32), index=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    username: Mapped[str] = mapped_column(String(128), default="")
+    first_name: Mapped[str] = mapped_column(String(255), default="")
+    is_banned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    message_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Database:
     def __init__(self, url: str):
         if url.startswith("postgres://"):
