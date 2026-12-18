@@ -12,6 +12,7 @@ from engine.world_engine import WorldEngine
 from engine.economy_engine import EconomyEngine
 from modules.countries.management import CountryManagement
 from modules.trade.service import TradeService, TradeError
+from modules.markets.service import MarketService, MarketError, CATEGORY_FA, LIMITED_CATEGORIES
 from bot.keyboards.main_menu import main_menu_text, countries_page_text, management_help
 from bot.handlers.start import WELCOME
 
@@ -22,6 +23,7 @@ MIGRATIONS = (
     "002_player_briefing.sql",
     "003_country_management.sql",
     "004_safe_trade.sql",
+    "005_safe_market.sql",
 )
 SEED_PATH = ROOT / "data" / "countries" / "seed_2020.json"
 
@@ -187,7 +189,9 @@ async def bootstrap_world(pool):
             )
         """)
     trade = TradeService(db)
-    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade}
+    market = MarketService(db, world)
+    await market.ensure_seed()
+    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market}
 
 
 async def _identity(pool, platform, message, *, count_start=False):
@@ -264,6 +268,7 @@ def register_world_handlers(bot, pool, world, settings):
     db = world["db"]
     management = world["management"]
     trade = world["trade"]
+    market = world["market"]
 
     async def get_pid(message):
         return (await _identity(pool, settings["platform"], message))[0]
@@ -355,6 +360,72 @@ def register_world_handlers(bot, pool, world, settings):
                 lines.append(str(row["body"])[:500])
             lines.append("")
         await message.answer("\n".join(lines)[:3500])
+
+    @bot.command("shop")
+    async def shop(message):
+        parts=(getattr(message,"text","") or "").split(maxsplit=1)
+        if len(parts)==1:
+            lines=["🛍 فروشگاه (خیالی و بازی)",""]
+            for key,label in CATEGORY_FA.items():
+                lines.append(f"• {label} — /shop {key}")
+            lines.extend(["","برای افزودن کالا: /buy ITEM_CODE QUANTITY","سبد: /cart | تسویه: /checkout | انبار: /inventory"])
+            await message.answer("\n".join(lines))
+            return
+        category=parts[1].strip().lower()
+        if category in LIMITED_CATEGORIES:
+            await message.answer("🔒 قابلیت محدود است. این دسته در نسخه فعلی بازی قابل استفاده نیست.")
+            return
+        items=await market.list_category(category)
+        if items is None:
+            await message.answer("🔒 قابلیت محدود است.")
+            return
+        if not items:
+            await message.answer("دسته‌بندی پیدا نشد. برای دیدن دسته‌ها /shop را بزن.")
+            return
+        lines=[f"🛍 {CATEGORY_FA.get(category,category)}",""]
+        for item in items:
+            lines.append(f"• {item['name_fa']} — کد: {item['item_code']} — قیمت: {item['unit_price']:,}")
+            lines.append(f"  {item['description_fa']}")
+        await message.answer("\n".join(lines)[:3500])
+
+    @bot.command("buy")
+    async def buy(message):
+        pid=await get_pid(message)
+        parts=(getattr(message,"text","") or "").split()
+        if len(parts)<3:
+            await message.answer("نمونه: /buy bld_power 1")
+            return
+        try:
+            await message.answer(await market.cart_add(pid,parts[1],float(parts[2])))
+        except (ValueError,MarketError) as exc:
+            await message.answer(f"❌ {exc}")
+
+    @bot.command("cart")
+    async def cart(message):
+        pid=await get_pid(message)
+        body,_,_=await market.cart_view(pid)
+        await message.answer(body)
+
+    @bot.command("checkout")
+    async def checkout(message):
+        pid=await get_pid(message)
+        code=await _player_country(db,pid)
+        if not code:
+            await message.answer("ابتدا کشور انتخاب کن.")
+            return
+        try:
+            await message.answer(await market.checkout(pid,code))
+        except MarketError as exc:
+            await message.answer(f"❌ {exc}")
+
+    @bot.command("inventory")
+    async def inventory(message):
+        pid=await get_pid(message)
+        code=await _player_country(db,pid)
+        if not code:
+            await message.answer("ابتدا کشور انتخاب کن.")
+            return
+        await message.answer(await market.inventory_text(code))
 
     @bot.command("trade")
     async def trade_menu(message):
@@ -465,6 +536,24 @@ def register_world_handlers(bot, pool, world, settings):
                 return
             parts = text.split(maxsplit=1)
             await message.answer(await management.dismiss_minister(code, parts[1], pid))
+        elif low in ("فروشگاه","فروشگاه ویژه"):
+            await shop(message)
+        elif low == "سبد":
+            await cart(message)
+        elif low in ("تسویه حساب","تسویه"):
+            await checkout(message)
+        elif low in ("انبار","انبار من"):
+            await inventory(message)
+        elif low.startswith("خرید "):
+            parts=text.split()
+            if len(parts)>=3:
+                pid=await get_pid(message)
+                try:
+                    await message.answer(await market.cart_add(pid,parts[1],float(parts[2])))
+                except (ValueError,MarketError) as exc:
+                    await message.answer(f"❌ {exc}")
+            else:
+                await message.answer("نمونه: خرید bld_power 1")
         elif low.startswith("تجارت پیشنهاد "):
             pid = await get_pid(message)
             own = await _player_country(db, pid)
