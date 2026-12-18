@@ -104,6 +104,7 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
     def owner_root_keyboard():
         return owner_keyboard([
             ("👥 لیست کاربران", "🌐 کاربران همه پیام‌رسان‌ها"),
+            ("🤖 لیست ربات‌های من",),
             ("🛡 بن کاربر", "♻️ آنبن کاربر"),
             ("✉️ پیام شخصی", "📊 آمار کاربران"),
             ("📢 پیام همگانی",),
@@ -112,8 +113,8 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
 
     def platform_keyboard(back=True):
         rows = [
-            ("بله", "روبیکا"),
-            ("سروش", "تلگرام"),
+            ("بله", "سروش"),
+            ("تلگرام",),
         ]
         if back:
             rows.append(("انصراف",))
@@ -122,7 +123,6 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
     def platform_from_label(label):
         return {
             "بله": "bale",
-            "روبیکا": "rubika",
             "سروش": "splus",
             "سروش‌پلاس": "splus",
             "تلگرام": "telegram",
@@ -177,22 +177,75 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
         )
 
     async def send_owner_broadcast(target, body):
-        targets = ["bale", "rubika", "splus", "telegram"] if target == "all" else [target]
+        # Use the shared manager registry, not the platform of the owner panel
+        # currently receiving the command.
+        targets = ["bale", "splus", "telegram"] if target == "all" else [target]
         sent = failed = skipped = 0
+        details = []
         for target_platform in targets:
             sender = manager.main_bots.get(target_platform)
+            recipients = await manager.db.platform_user_ids(target_platform)
             if sender is None:
                 skipped += 1
+                details.append(
+                    f"{platform_label_for(target_platform)}: ربات مادر متصل نیست "
+                    f"(کاربر ثبت‌شده: {len(recipients)})"
+                )
+                logger.warning(
+                    "Owner broadcast skipped: platform=%s; connected_platforms=%s",
+                    target_platform, sorted(manager.main_bots.keys())
+                )
                 continue
-            recipients = await manager.db.platform_user_ids(target_platform)
+            platform_sent = platform_failed = 0
             for recipient in recipients:
                 try:
                     await sender.send_message(recipient, body)
                     sent += 1
+                    platform_sent += 1
                 except Exception:
                     failed += 1
+                    platform_failed += 1
+                    logger.exception(
+                        "Owner broadcast delivery failed: platform=%s",
+                        target_platform
+                    )
                 await asyncio.sleep(0.06)
-        return sent, failed, skipped
+            details.append(
+                f"{platform_label_for(target_platform)}: موفق {platform_sent} | ناموفق {platform_failed}"
+            )
+        return sent, failed, skipped, details
+
+    async def show_owner_bots(message):
+        # The owner has a different numeric ID on each messenger.
+        records = []
+        for owner_platform in ("bale", "splus", "telegram"):
+            platform_owner_id = OWNER_IDS.get(owner_platform)
+            if platform_owner_id:
+                records.extend(
+                    await manager.db.list_bots(platform_owner_id, platform=owner_platform)
+                )
+        if not records:
+            await _answer(
+                message,
+                "هنوز رباتی برای حساب‌های مالک در بله، سروش یا تلگرام ثبت نشده است.",
+                reply_markup=owner_root_keyboard(),
+            )
+            return
+        lines = ["🤖 فهرست ربات‌های شما در همه پیام‌رسان‌ها", ""]
+        for record in records:
+            name = record.username or record.display_name or f"ربات {record.id}"
+            running = manager.running.get(record.id)
+            is_running = bool(running and not running[1].done())
+            status = "🟢 در حال اجرا" if is_running else ("🟡 فعال در تنظیمات" if record.is_active else "⚫ متوقف")
+            lines.append(
+                f"#{record.id} | {PLATFORM_LABELS.get(record.platform, record.platform)} | "
+                f"{name} | {status}"
+            )
+        await _answer(
+            message,
+            "\n".join(lines),
+            reply_markup=owner_root_keyboard(),
+        )
 
     async def show_bot_list(message, uid):
         records = await manager.db.list_bots(uid, platform=platform)
@@ -342,6 +395,9 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
             if text == "🌐 کاربران همه پیام‌رسان‌ها":
                 await show_owner_users(message, None, 0)
                 return
+            if text == "🤖 لیست ربات‌های من":
+                await show_owner_bots(message)
+                return
             if text == "📊 آمار کاربران":
                 counts = await manager.db.platform_user_counts()
                 total = sum(counts.values())
@@ -369,8 +425,7 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                     "مقصد ارسال همگانی را انتخاب کن:",
                     reply_markup=owner_keyboard([
                         ("همگانی به پیام‌رسان بله",),
-                        ("همگانی به روبیکا", "همگانی به سروش"),
-                        ("همگانی به تلگرام",),
+                        ("همگانی به سروش", "همگانی به تلگرام"),
                         ("همگانی به همه پیام‌رسان‌ها",),
                         ("انصراف",),
                     ]),
@@ -492,7 +547,6 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
             if state == "owner_broadcast_target":
                 mapping = {
                     "همگانی به پیام‌رسان بله": "bale",
-                    "همگانی به روبیکا": "rubika",
                     "همگانی به سروش": "splus",
                     "همگانی به تلگرام": "telegram",
                     "همگانی به همه پیام‌رسان‌ها": "all",
@@ -536,10 +590,11 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                 manager.clear_state(platform, uid)
                 manager.clear_state(platform, uid + ":owner_broadcast_text")
                 await _answer(message, "ارسال همگانی شروع شد؛ نتیجه تا پایان محاسبه می‌شود...")
-                sent, failed, skipped = await send_owner_broadcast(target, body)
+                sent, failed, skipped, details = await send_owner_broadcast(target, body)
+                details_text = "\n".join(details) if details else "موردی برای ارسال وجود نداشت."
                 await _answer(
                     message,
-                    f"✅ ارسال همگانی تمام شد.\nموفق: {sent}\nناموفق: {failed}\nپیام‌رسان‌های بدون اتصال: {skipped}",
+                    f"✅ ارسال همگانی تمام شد.\nموفق: {sent}\nناموفق: {failed}\nپیام‌رسان‌های بدون اتصال: {skipped}\n\nجزئیات هر پیام‌رسان:\n{details_text}",
                     reply_markup=owner_root_keyboard(),
                 )
                 return
