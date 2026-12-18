@@ -142,6 +142,23 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
         )
         await _answer(message, welcome, reply_markup=main_keyboard())
 
+    @bot.command("p")
+    async def profile_command(message):
+        if not manager.claim_message(platform, message):
+            return
+        user = message.from_user
+        if not user:
+            return
+        username = getattr(user, "username", None)
+        username_text = f"@{username.lstrip('@')}" if username else "ندارد"
+        await _answer(
+            message,
+            "👤 پروفایل شما\\n\\n"
+            f"🆔 آیدی عددی: `{user.id}`\\n"
+            f"🔗 نام کاربری: {username_text}\\n"
+            f"🌐 پلتفرم: {platform_label}",
+        )
+
     @bot.command("panel")
     async def panel(message):
         if not manager.claim_message(platform, message):
@@ -229,6 +246,19 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                     reply_markup=main_keyboard(),
                 )
                 return
+
+        if text in {"پروفایل", "👤 پروفایل"}:
+            username = getattr(user, "username", None)
+            username_text = f"@{username.lstrip('@')}" if username else "ندارد"
+            await _answer(
+                message,
+                "👤 پروفایل شما\\n\\n"
+                f"🆔 آیدی عددی: `{user.id}`\\n"
+                f"🔗 نام کاربری: {username_text}\\n"
+                f"🌐 پلتفرم: {platform_label}",
+                reply_markup=main_keyboard(),
+            )
+            return
 
         if text == "↩️ منوی اصلی":
             manager.clear_state(platform, uid)
