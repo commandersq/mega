@@ -1,0 +1,419 @@
+"""Safe shared world runtime: country selection, public administration and economy."""
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from datetime import datetime, timezone
+
+from database.interface import Database
+from engine.world_engine import WorldEngine
+from engine.economy_engine import EconomyEngine
+from modules.countries.management import CountryManagement
+from bot.keyboards.main_menu import main_menu_text, countries_page_text, management_help
+from bot.handlers.start import WELCOME
+
+log = logging.getLogger("worldwar.world")
+ROOT = Path(__file__).resolve().parent
+MIGRATIONS = (
+    "001_initial.sql",
+    "002_player_briefing.sql",
+    "003_country_management.sql",
+)
+SEED_PATH = ROOT / "data" / "countries" / "seed_2020.json"
+
+
+class PgDatabase(Database):
+    def __init__(self, pool):
+        self.pool = pool
+
+    async def connect(self): return None
+    async def close(self): return None
+
+    async def execute(self, sql, args=()):
+        return await self.pool.execute(sql, *args)
+
+    async def fetch(self, sql, args=()):
+        rows = await self.pool.fetch(sql, *args)
+        return [dict(row) for row in rows]
+
+    async def fetchrow(self, sql, args=()):
+        row = await self.pool.fetchrow(sql, *args)
+        return dict(row) if row else None
+
+    async def fetchval(self, sql, args=()):
+        return await self.pool.fetchval(sql, *args)
+
+    async def health_check(self):
+        return await self.fetchval("SELECT 1") == 1
+
+    async def migrate(self):
+        raise RuntimeError("Use the allow-listed safe migration runner.")
+
+
+async def _migrate_safe(pool):
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS ww_schema_migrations (
+                version TEXT PRIMARY KEY,
+                applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        for filename in MIGRATIONS:
+            applied = await conn.fetchval(
+                "SELECT 1 FROM ww_schema_migrations WHERE version=$1", filename
+            )
+            if applied:
+                continue
+            sql = (ROOT / "database" / "migrations" / filename).read_text(encoding="utf-8")
+            async with conn.transaction():
+                await conn.execute(sql)
+                await conn.execute(
+                    "INSERT INTO ww_schema_migrations(version) VALUES($1) ON CONFLICT DO NOTHING",
+                    filename,
+                )
+
+        # Additive columns needed by the country dashboard.
+        for statement in (
+            "ALTER TABLE country_baselines ADD COLUMN IF NOT EXISTS leader_name TEXT",
+            "ALTER TABLE country_baselines ADD COLUMN IF NOT EXISTS leader_title TEXT",
+            "ALTER TABLE country_baselines ADD COLUMN IF NOT EXISTS government_type TEXT",
+            "ALTER TABLE country_baselines ADD COLUMN IF NOT EXISTS flag TEXT",
+            "ALTER TABLE countries ADD COLUMN IF NOT EXISTS flag TEXT",
+        ):
+            await conn.execute(statement)
+
+        # The reference SQL is portable, but PostgreSQL needs defaults for generated IDs.
+        for table in ("events", "news_items", "treaties", "sanctions"):
+            sequence = f"ww_{table}_id_seq"
+            await conn.execute(f"CREATE SEQUENCE IF NOT EXISTS {sequence}")
+            await conn.execute(
+                f"ALTER TABLE {table} ALTER COLUMN id SET DEFAULT nextval('{sequence}')"
+            )
+            await conn.execute(
+                f"SELECT setval('{sequence}', GREATEST(COALESCE((SELECT MAX(id) FROM {table}), 0) + 1, 1), false)"
+            )
+
+
+async def _seed_countries(db):
+    data = json.loads(SEED_PATH.read_text(encoding="utf-8"))
+    count = 0
+    for country in data["countries"]:
+        code = country["country_code"]
+        gdp = country.get("gdp_usd") or 0
+        population = country.get("population") or 0
+        await db.execute(
+            """
+            INSERT INTO country_baselines(
+                country_code,name_en,name_fa,region,capital,population_ref,gdp_ref,
+                currency_code,reference_date,source_note,confidence,meta_json,
+                leader_name,leader_title,government_type,flag
+            ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'2020-01-01',
+                     'Historical public baseline; fictional game simulation','medium',$9,
+                     $10,$11,$12,$13)
+            ON CONFLICT(country_code) DO NOTHING
+            """,
+            (
+                code, country.get("name_en") or code, country.get("name_fa"),
+                country.get("region"), country.get("capital"), population, gdp,
+                country.get("currency_code"),
+                json.dumps({"currency_name": country.get("currency_name"), "sectors": country.get("sectors", [])}, ensure_ascii=False),
+                country.get("leader_name"), country.get("leader_title"),
+                country.get("government_type"), country.get("flag"),
+            ),
+        )
+        await db.execute(
+            """
+            INSERT INTO countries(country_code,controlled_by,name_en,name_fa,population,treasury,stability,flag)
+            VALUES($1,'ai',$2,$3,$4,0,50,$5)
+            ON CONFLICT(country_code) DO NOTHING
+            """,
+            (code, country.get("name_en") or code, country.get("name_fa"), population, country.get("flag")),
+        )
+        count += 1
+    log.info("Safe country baseline ready: %s countries", count)
+
+
+async def bootstrap_world(pool):
+    await _migrate_safe(pool)
+    db = PgDatabase(pool)
+    await _seed_countries(db)
+    world = WorldEngine(db)
+    await world.ensure_initialized()
+    economy = EconomyEngine(db)
+    management = CountryManagement(db, world, economy)
+    await management.ensure_schema()
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS ww_player_identity (
+                id BIGSERIAL PRIMARY KEY,
+                platform TEXT NOT NULL,
+                external_id TEXT NOT NULL,
+                username TEXT,
+                display_name TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(platform, external_id)
+            )
+        """)
+    return {"db": db, "world": world, "economy": economy, "management": management}
+
+
+async def _identity(pool, platform, message, *, count_start=False):
+    user = getattr(message, "from_user", None)
+    external_id = getattr(message, "sender_id", None)
+    if external_id is None and user is not None:
+        external_id = getattr(user, "id", None)
+    if external_id is None:
+        raise ValueError("Peyk message has no sender id")
+    username = getattr(user, "username", None) if user is not None else None
+    first = getattr(user, "first_name", "") if user is not None else ""
+    last = getattr(user, "last_name", "") if user is not None else ""
+    display = " ".join(x for x in (first, last) if x).strip() or None
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            INSERT INTO ww_player_identity(platform,external_id,username,display_name)
+            VALUES($1,$2,$3,$4)
+            ON CONFLICT(platform,external_id) DO UPDATE SET
+                username=COALESCE(EXCLUDED.username,ww_player_identity.username),
+                display_name=COALESCE(EXCLUDED.display_name,ww_player_identity.display_name)
+            RETURNING id,username,display_name
+            """,
+            platform, str(external_id), username, display,
+        )
+        pid = int(row["id"])
+        await conn.execute(
+            """
+            INSERT INTO players(player_id,username,display_name,joined_at,last_seen_at,is_active)
+            VALUES($1,$2,$3,NOW()::text,NOW()::text,1)
+            ON CONFLICT(player_id) DO UPDATE SET
+                username=COALESCE(EXCLUDED.username,players.username),
+                display_name=COALESCE(EXCLUDED.display_name,players.display_name),
+                last_seen_at=NOW()::text,is_active=1
+            """,
+            pid, row["username"], row["display_name"],
+        )
+        return pid, row["username"], row["display_name"]
+
+
+async def _player_country(db, player_id):
+    row = await db.fetchrow("SELECT country_code FROM players WHERE player_id=$1", (player_id,))
+    return (row or {}).get("country_code")
+
+
+async def _claim(pool, db, player_id, code):
+    code = code.upper().strip()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            player = await conn.fetchrow(
+                "SELECT country_code FROM players WHERE player_id=$1 FOR UPDATE", player_id
+            )
+            if not player:
+                return "❌ ابتدا /start را بزن."
+            if player["country_code"]:
+                return "❌ شما از قبل یک کشور دارید."
+            country = await conn.fetchrow(
+                "SELECT country_code,name_fa,name_en,owner_player_id FROM countries WHERE country_code=$1 FOR UPDATE",
+                code,
+            )
+            if not country:
+                return "❌ کد کشور پیدا نشد."
+            if country["owner_player_id"] is not None:
+                return "❌ این کشور قبلاً انتخاب شده است."
+            await conn.execute(
+                "UPDATE countries SET owner_player_id=$1,controlled_by='player',updated_at=NOW()::text WHERE country_code=$2",
+                player_id, code,
+            )
+            await conn.execute("UPDATE players SET country_code=$1 WHERE player_id=$2", code, player_id)
+    return f"✅ تبریک! کشور {country['name_fa'] or country['name_en']} ({code}) به شما واگذار شد."
+
+
+def register_world_handlers(bot, pool, world, settings):
+    db = world["db"]
+    management = world["management"]
+
+    async def get_pid(message):
+        return (await _identity(pool, settings["platform"], message))[0]
+
+    async def show_countries(message):
+        rows = await db.fetch(
+            """
+            SELECT c.country_code,c.name_fa,c.name_en,c.flag,c.owner_player_id
+            FROM countries c ORDER BY c.name_fa NULLS LAST,c.country_code
+            """
+        )
+        await message.answer(countries_page_text(rows, 0, 25))
+
+    async def show_country(message):
+        pid = await get_pid(message)
+        code = await _player_country(db, pid)
+        if not code:
+            await message.answer("هنوز کشوری انتخاب نکرده‌ای. برای دیدن کشورها /countries را بزن.")
+            return
+        await message.answer(await management.dashboard(code))
+
+    @bot.command("start")
+    async def start(message):
+        try:
+            pid, _, _ = await _identity(pool, settings["platform"], message, count_start=True)
+            total = await db.fetchval("SELECT COUNT(*) FROM players WHERE is_active=1")
+            await message.answer(
+                WELCOME + "\n\n" + main_menu_text()
+                + f"\n\n🆔 شناسه بازیکن: {pid}\n👥 بازیکنان ثبت‌شده: {total}"
+            )
+        except Exception:
+            log.exception("start failed on %s", settings["platform"])
+            await message.answer("❌ فعلاً در ثبت اطلاعات مشکلی پیش آمد. کمی بعد دوباره /start را بزن.")
+
+    @bot.command("help")
+    async def help_command(message):
+        await message.answer(
+            "📖 راهنمای WORLD WAR\n\n"
+            "/start — شروع بازی\n/countries — فهرست کشورها\n"
+            "/claim CODE — انتخاب کشور، نمونه: /claim IR\n"
+            "/country — داشبورد کشور من\n/management — راهنمای مدیریت کشور\n"
+            "/news — اخبار جهان\n/menu — منوی اصلی\n"
+            "/status — وضعیت ربات\n/help — راهنما\n\n"
+            "این ربات یک بازی داستانی و سرگرمی است. تمام نام‌ها و رویدادهای داخل آن ساختگی‌اند و نباید با دنیای واقعی اشتباه گرفته شوند. این بازی برای افراد زیر ۱۵ سال توصیه نمی‌شود."
+        )
+
+    @bot.command("menu")
+    async def menu(message):
+        await get_pid(message)
+        await message.answer(main_menu_text())
+
+    @bot.command("countries")
+    async def countries(message):
+        await show_countries(message)
+
+    @bot.command("claim")
+    async def claim(message):
+        pid = await get_pid(message)
+        parts = (getattr(message, "text", "") or "").split()
+        if len(parts) < 2:
+            await message.answer("نمونه: /claim IR")
+            return
+        await message.answer(await _claim(pool, db, pid, parts[1]))
+
+    @bot.command("country")
+    async def country(message):
+        await show_country(message)
+
+    @bot.command("profile")
+    async def profile(message):
+        await show_country(message)
+
+    @bot.command("management")
+    async def management_help_command(message):
+        await message.answer(management_help())
+
+    @bot.command("news")
+    async def news(message):
+        rows = await db.fetch(
+            "SELECT game_date,headline,body FROM news_items ORDER BY id DESC LIMIT 10"
+        )
+        if not rows:
+            await message.answer("📰 هنوز خبری ثبت نشده است.")
+            return
+        lines = ["📰 آخرین اخبار جهان", ""]
+        for row in rows:
+            lines.append(f"• {row.get('headline') or 'خبر'}")
+            if row.get("body"):
+                lines.append(str(row["body"])[:500])
+            lines.append("")
+        await message.answer("\n".join(lines)[:3500])
+
+    @bot.command("status")
+    async def status(message):
+        count = await db.fetchval("SELECT COUNT(*) FROM players WHERE is_active=1")
+        await message.answer(
+            f"🟢 وضعیت ربات: فعال\n🌐 پیام‌رسان: {settings['platform']}\n"
+            f"👥 بازیکنان ثبت‌شده: {count}\n🗄 دیتابیس: متصل"
+        )
+
+    @bot.message()
+    async def text_router(message):
+        text = (getattr(message, "text", None) or "").strip()
+        if not text or text.startswith("/"):
+            return
+        low = text.lower()
+        if low in ("منو", "بازگشت"):
+            await menu(message)
+        elif low in ("کشور من", "وضعیت کشور"):
+            await show_country(message)
+        elif low in ("انتخاب کشور", "کشورها"):
+            await show_countries(message)
+        elif low in ("مدیریت کشور", "اقتصاد"):
+            await management_help_command(message)
+        elif low in ("اخبار",):
+            await news(message)
+        elif low.startswith("claim "):
+            parts = text.split()
+            pid = await get_pid(message)
+            await message.answer(await _claim(pool, db, pid, parts[1]))
+        elif low.startswith("مالیات "):
+            pid = await get_pid(message)
+            code = await _player_country(db, pid)
+            if not code:
+                await message.answer("ابتدا کشور انتخاب کن.")
+                return
+            try:
+                rate = float(text.split(maxsplit=1)[1].replace("%", "")) / (100 if "%" in text else 1)
+                await message.answer(await management.set_tax_rate(code, rate, pid))
+            except ValueError:
+                await message.answer("نمونه: مالیات 0.15")
+        elif low.startswith("مخارج "):
+            pid = await get_pid(message)
+            code = await _player_country(db, pid)
+            if not code:
+                await message.answer("ابتدا کشور انتخاب کن.")
+                return
+            try:
+                rate = float(text.split(maxsplit=1)[1].replace("%", "")) / (100 if "%" in text else 1)
+                await message.answer(await management.set_spending_rate(code, rate, pid))
+            except ValueError:
+                await message.answer("نمونه: مخارج 0.12")
+        elif low.startswith("سرمایه‌گذاری "):
+            pid = await get_pid(message)
+            code = await _player_country(db, pid)
+            if not code:
+                await message.answer("ابتدا کشور انتخاب کن.")
+                return
+            parts = text.split()
+            if len(parts) < 3:
+                await message.answer("نمونه: سرمایه‌گذاری industry 1000")
+                return
+            try:
+                await message.answer(await management.invest(code, parts[1], float(parts[2]), pid))
+            except ValueError:
+                await message.answer("مبلغ سرمایه‌گذاری نامعتبر است.")
+        elif low.startswith("انتصاب "):
+            pid = await get_pid(message)
+            code = await _player_country(db, pid)
+            if not code:
+                await message.answer("ابتدا کشور انتخاب کن.")
+                return
+            parts = text.split(maxsplit=2)
+            if len(parts) < 3:
+                await message.answer("نمونه: انتصاب finance علی رضایی")
+                return
+            await message.answer(await management.appoint_minister(code, parts[1], parts[2], pid))
+        elif low.startswith("برکناری "):
+            pid = await get_pid(message)
+            code = await _player_country(db, pid)
+            if not code:
+                await message.answer("ابتدا کشور انتخاب کن.")
+                return
+            parts = text.split(maxsplit=1)
+            await message.answer(await management.dismiss_minister(code, parts[1], pid))
+        elif low in ("تیک اقتصادی", "بودجه"):
+            pid = await get_pid(message)
+            code = await _player_country(db, pid)
+            if not code:
+                await message.answer("ابتدا کشور انتخاب کن.")
+                return
+            result = await management.apply_budget_tick(code)
+            await message.answer(
+                f"✅ دوره بودجه اجرا شد\nدرآمد: {result['income']:,.0f}\n"
+                f"هزینه: {result['expense']:,.0f}\nخزانه: {result['treasury']:,.0f}"
+            )
