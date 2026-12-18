@@ -5,17 +5,18 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Secrets are supplied through Railway Variables or a local .env file.
-# Existing bot tokens are intentionally left untouched.
+# Never commit real tokens or database credentials to GitHub.
 BALE_BOT_TOKEN = os.getenv("BALE_BOT_TOKEN", "").strip()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 RUBIKA_BOT_TOKEN = os.getenv("RUBIKA_BOT_TOKEN", "").strip()
 SPLUS_BOT_TOKEN = os.getenv("SPLUS_BOT_TOKEN", "").strip()
 MAIN_BOT_TOKEN = os.getenv("MAIN_BOT_TOKEN", "").strip()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
-# User IDs are different on each messenger. Fill unknown IDs after /p is used there.
+# User IDs are different on each messenger.
 OWNER_IDS = {
     "bale": os.getenv("BALE_OWNER_ID", "1967315238").strip(),
-    "splus": os.getenv("SPLUS_OWNER_ID", "").strip(),
+    "splus": os.getenv("SPLUS_OWNER_ID", "30530137").strip(),
     "telegram": os.getenv("TELEGRAM_OWNER_ID", "").strip(),
     "rubika": os.getenv("RUBIKA_OWNER_ID", "").strip(),
 }
@@ -31,11 +32,11 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
+# Local SQLite is only a development fallback; Railway uses its Postgres reference.
+if not DATABASE_URL:
+    DATABASE_URL = f"sqlite+aiosqlite:///{(DATA_DIR / 'dkgap.db').as_posix()}"
+
 ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "").strip()
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    f"sqlite+aiosqlite:///{(DATA_DIR / 'dkgap.db').as_posix()}",
-).strip()
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 
 MAX_BOTS_PER_USER = 10
