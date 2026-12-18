@@ -270,6 +270,18 @@ async def _claim(pool, db, player_id, code):
 
 
 def register_world_handlers(bot, pool, world, settings):
+    async def safe_answer(message, body):
+        try:
+            await message.answer(body)
+            return True
+        except Exception as exc:
+            log.warning(
+                "message delivery failed | platform=%s | error=%s",
+                settings["platform"],
+                type(exc).__name__,
+            )
+            return False
+
     db = world["db"]
     management = world["management"]
     trade = world["trade"]
@@ -287,32 +299,32 @@ def register_world_handlers(bot, pool, world, settings):
             FROM countries c ORDER BY c.name_fa NULLS LAST,c.country_code
             """
         )
-        await message.answer(countries_page_text(rows, max(0, int(page)), 10))
+        await safe_answer(message, countries_page_text(rows, max(0, int(page)), 10))
 
     async def show_country(message):
         pid = await get_pid(message)
         code = await _player_country(db, pid)
         if not code:
-            await message.answer("هنوز کشوری انتخاب نکرده‌ای. برای دیدن کشورها /countries را بزن.")
+            await safe_answer(message, "هنوز کشوری انتخاب نکرده‌ای. برای دیدن کشورها /countries را بزن.")
             return
-        await message.answer(await management.dashboard(code))
+        await safe_answer(message, await management.dashboard(code))
 
     @bot.command("start")
     async def start(message):
         try:
             pid, _, _ = await _identity(pool, settings["platform"], message, count_start=True)
             total = await db.fetchval("SELECT COUNT(*) FROM players WHERE is_active=1")
-            await message.answer(
+            await safe_answer(message, 
                 WELCOME + "\n\n" + main_menu_text()
                 + f"\n\n🆔 شناسه بازیکن: {pid}\n👥 بازیکنان ثبت‌شده: {total}"
             )
         except Exception:
             log.exception("start failed on %s", settings["platform"])
-            await message.answer("❌ فعلاً در ثبت اطلاعات مشکلی پیش آمد. کمی بعد دوباره /start را بزن.")
+            await safe_answer(message, "❌ فعلاً در ثبت اطلاعات مشکلی پیش آمد. کمی بعد دوباره /start را بزن.")
 
     @bot.command("help")
     async def help_command(message):
-        await message.answer(
+        await safe_answer(message, 
             "📖 راهنمای WORLD WAR\n\n"
             "/start — شروع بازی\n/countries — فهرست کشورها\n"
             "/claim CODE — انتخاب کشور، نمونه: /claim IR\n"
@@ -325,7 +337,7 @@ def register_world_handlers(bot, pool, world, settings):
     @bot.command("menu")
     async def menu(message):
         await get_pid(message)
-        await message.answer(main_menu_text())
+        await safe_answer(message, main_menu_text())
 
     @bot.command("countries")
     async def countries(message):
@@ -343,9 +355,9 @@ def register_world_handlers(bot, pool, world, settings):
         pid = await get_pid(message)
         parts = (getattr(message, "text", "") or "").split()
         if len(parts) < 2:
-            await message.answer("نمونه: /claim IR")
+            await safe_answer(message, "نمونه: /claim IR")
             return
-        await message.answer(await _claim(pool, db, pid, parts[1]))
+        await safe_answer(message, await _claim(pool, db, pid, parts[1]))
 
     @bot.command("country")
     async def country(message):
@@ -357,28 +369,28 @@ def register_world_handlers(bot, pool, world, settings):
 
     @bot.command("management")
     async def management_help_command(message):
-        await message.answer(management_help())
+        await safe_answer(message, management_help())
 
     async def show_alliances(message):
         rows = await alliances.list_active()
         if not rows:
-            await message.answer("🤝 اتحادهای جهان\n\nهنوز اتحادی ساخته نشده است.\nساخت اتحاد: /alliance-create NAME")
+            await safe_answer(message, "🤝 اتحادهای جهان\n\nهنوز اتحادی ساخته نشده است.\nساخت اتحاد: /alliance-create NAME")
             return
         lines = ["🤝 اتحادهای فعال جهان", ""]
         for row in rows[:20]:
             lines.append(f"#{row['id']} | {row['name']} | اعضا: {row['member_count']}/{row['max_members']} | خزانه: {float(row['treasury']):,.0f}")
         lines.extend(["", "برای مشاهده اتحاد خود: /alliance"])
-        await message.answer("\n".join(lines)[:3500])
+        await safe_answer(message, "\n".join(lines)[:3500])
 
     async def show_my_alliance(message):
         pid = await get_pid(message)
         country = await _player_country(db, pid)
         if not country:
-            await message.answer("ابتدا کشور انتخاب کن.")
+            await safe_answer(message, "ابتدا کشور انتخاب کن.")
             return
         member = await alliances.member_of(country)
         if not member:
-            await message.answer("کشور شما عضو اتحادی نیست.\n/alliances برای مشاهده اتحادها")
+            await safe_answer(message, "کشور شما عضو اتحادی نیست.\n/alliances برای مشاهده اتحادها")
             return
         members = await alliances.members(member["alliance_id"])
         lines = [
@@ -392,7 +404,7 @@ def register_world_handlers(bot, pool, world, settings):
         for item in members:
             lines.append(f"• {item.get('flag') or ''} {item.get('name_fa') or item['country_code']} ({item['country_code']}) — {item['role']}")
         lines.extend(["", "واریز: /alliance-deposit AMOUNT", "برداشت بنیان‌گذار: /alliance-withdraw AMOUNT", "تقسیم خزانه: /alliance-split"])
-        await message.answer("\n".join(lines)[:3500])
+        await safe_answer(message, "\n".join(lines)[:3500])
 
     @bot.command("alliances")
     async def alliances_list(message):
@@ -408,15 +420,15 @@ def register_world_handlers(bot, pool, world, settings):
         country = await _player_country(db, pid)
         name = (getattr(message, "text", "") or "").split(maxsplit=1)
         if not country:
-            await message.answer("ابتدا کشور انتخاب کن.")
+            await safe_answer(message, "ابتدا کشور انتخاب کن.")
             return
         if len(name) < 2:
-            await message.answer("نمونه: /alliance-create اتحاد پارس")
+            await safe_answer(message, "نمونه: /alliance-create اتحاد پارس")
             return
         try:
-            await message.answer(await alliances.create(pid, country, name[1]))
+            await safe_answer(message, await alliances.create(pid, country, name[1]))
         except AllianceError as exc:
-            await message.answer(f"❌ {exc}")
+            await safe_answer(message, f"❌ {exc}")
 
     @bot.command("alliance-join")
     async def alliance_join(message):
@@ -424,21 +436,21 @@ def register_world_handlers(bot, pool, world, settings):
         country = await _player_country(db, pid)
         parts = (getattr(message, "text", "") or "").split()
         if not country:
-            await message.answer("ابتدا کشور انتخاب کن.")
+            await safe_answer(message, "ابتدا کشور انتخاب کن.")
             return
         try:
-            await message.answer(await alliances.join(pid, country, int(parts[1])))
+            await safe_answer(message, await alliances.join(pid, country, int(parts[1])))
         except (AllianceError, ValueError, IndexError) as exc:
-            await message.answer(f"❌ {exc}")
+            await safe_answer(message, f"❌ {exc}")
 
     @bot.command("alliance-leave")
     async def alliance_leave(message):
         pid = await get_pid(message)
         country = await _player_country(db, pid)
         try:
-            await message.answer(await alliances.leave(pid, country))
+            await safe_answer(message, await alliances.leave(pid, country))
         except AllianceError as exc:
-            await message.answer(f"❌ {exc}")
+            await safe_answer(message, f"❌ {exc}")
 
     @bot.command("alliance-deposit")
     async def alliance_deposit(message):
@@ -446,9 +458,9 @@ def register_world_handlers(bot, pool, world, settings):
         country = await _player_country(db, pid)
         parts = (getattr(message, "text", "") or "").split()
         try:
-            await message.answer(await alliances.deposit(pid, country, float(parts[1])))
+            await safe_answer(message, await alliances.deposit(pid, country, float(parts[1])))
         except (AllianceError, ValueError, IndexError, TypeError) as exc:
-            await message.answer(f"❌ {exc}")
+            await safe_answer(message, f"❌ {exc}")
 
     @bot.command("alliance-withdraw")
     async def alliance_withdraw(message):
@@ -456,9 +468,9 @@ def register_world_handlers(bot, pool, world, settings):
         country = await _player_country(db, pid)
         parts = (getattr(message, "text", "") or "").split()
         try:
-            await message.answer(await alliances.withdraw(pid, country, float(parts[1])))
+            await safe_answer(message, await alliances.withdraw(pid, country, float(parts[1])))
         except (AllianceError, ValueError, IndexError, TypeError) as exc:
-            await message.answer(f"❌ {exc}")
+            await safe_answer(message, f"❌ {exc}")
 
     @bot.command("alliance-pay")
     async def alliance_pay(message):
@@ -466,9 +478,9 @@ def register_world_handlers(bot, pool, world, settings):
         country = await _player_country(db, pid)
         parts = (getattr(message, "text", "") or "").split()
         try:
-            await message.answer(await alliances.pay_member(pid, country, parts[1].upper(), float(parts[2])))
+            await safe_answer(message, await alliances.pay_member(pid, country, parts[1].upper(), float(parts[2])))
         except (AllianceError, ValueError, IndexError, TypeError) as exc:
-            await message.answer(f"❌ {exc}")
+            await safe_answer(message, f"❌ {exc}")
 
     @bot.command("alliance-kick")
     async def alliance_kick(message):
@@ -476,9 +488,9 @@ def register_world_handlers(bot, pool, world, settings):
         country = await _player_country(db, pid)
         parts = (getattr(message, "text", "") or "").split()
         try:
-            await message.answer(await alliances.kick(pid, country, parts[1].upper()))
+            await safe_answer(message, await alliances.kick(pid, country, parts[1].upper()))
         except (AllianceError, ValueError, IndexError, TypeError) as exc:
-            await message.answer(f"❌ {exc}")
+            await safe_answer(message, f"❌ {exc}")
 
     @bot.command("alliance-rename")
     async def alliance_rename(message):
@@ -486,36 +498,36 @@ def register_world_handlers(bot, pool, world, settings):
         country = await _player_country(db, pid)
         parts = (getattr(message, "text", "") or "").split(maxsplit=1)
         try:
-            await message.answer(await alliances.rename(pid, country, parts[1]))
+            await safe_answer(message, await alliances.rename(pid, country, parts[1]))
         except (AllianceError, ValueError, IndexError, TypeError) as exc:
-            await message.answer(f"❌ {exc}")
+            await safe_answer(message, f"❌ {exc}")
 
     @bot.command("alliance-split")
     async def alliance_split(message):
         pid = await get_pid(message)
         country = await _player_country(db, pid)
         try:
-            await message.answer(await alliances.equal_split(pid, country))
+            await safe_answer(message, await alliances.equal_split(pid, country))
         except AllianceError as exc:
-            await message.answer(f"❌ {exc}")
+            await safe_answer(message, f"❌ {exc}")
 
     @bot.command("alliance-dissolve")
     async def alliance_dissolve(message):
         pid = await get_pid(message)
         country = await _player_country(db, pid)
         try:
-            await message.answer(await alliances.dissolve(pid, country))
+            await safe_answer(message, await alliances.dissolve(pid, country))
         except AllianceError as exc:
-            await message.answer(f"❌ {exc}")
+            await safe_answer(message, f"❌ {exc}")
 
     @bot.command("report")
     async def report(message):
         pid = await get_pid(message)
         code = await _player_country(db, pid)
         if not code:
-            await message.answer("ابتدا کشور انتخاب کن.")
+            await safe_answer(message, "ابتدا کشور انتخاب کن.")
             return
-        await message.answer(await news_service.initial_country_report(code))
+        await safe_answer(message, await news_service.initial_country_report(code))
 
     @bot.command("news")
     async def news(message):
@@ -523,7 +535,7 @@ def register_world_handlers(bot, pool, world, settings):
             "SELECT game_date,headline,body FROM news_items ORDER BY id DESC LIMIT 10"
         )
         if not rows:
-            await message.answer("📰 هنوز خبری ثبت نشده است.")
+            await safe_answer(message, "📰 هنوز خبری ثبت نشده است.")
             return
         lines = ["📰 آخرین اخبار جهان", ""]
         for row in rows:
@@ -531,7 +543,7 @@ def register_world_handlers(bot, pool, world, settings):
             if row.get("body"):
                 lines.append(str(row["body"])[:500])
             lines.append("")
-        await message.answer("\n".join(lines)[:3500])
+        await safe_answer(message, "\n".join(lines)[:3500])
 
     @bot.command("shop")
     async def shop(message):
@@ -541,74 +553,74 @@ def register_world_handlers(bot, pool, world, settings):
             for key,label in CATEGORY_FA.items():
                 lines.append(f"• {label} — /shop {key}")
             lines.extend(["","برای افزودن کالا: /buy ITEM_CODE QUANTITY","سبد: /cart | تسویه: /checkout | انبار: /inventory"])
-            await message.answer("\n".join(lines))
+            await safe_answer(message, "\n".join(lines))
             return
         category=parts[1].strip().lower()
         if category in LIMITED_CATEGORIES:
-            await message.answer("🔒 قابلیت محدود است. این دسته در نسخه فعلی بازی قابل استفاده نیست.")
+            await safe_answer(message, "🔒 قابلیت محدود است. این دسته در نسخه فعلی بازی قابل استفاده نیست.")
             return
         items=await market.list_category(category)
         if items is None:
-            await message.answer("🔒 قابلیت محدود است.")
+            await safe_answer(message, "🔒 قابلیت محدود است.")
             return
         if not items:
-            await message.answer("دسته‌بندی پیدا نشد. برای دیدن دسته‌ها /shop را بزن.")
+            await safe_answer(message, "دسته‌بندی پیدا نشد. برای دیدن دسته‌ها /shop را بزن.")
             return
         lines=[f"🛍 {CATEGORY_FA.get(category,category)}",""]
         for item in items:
             lines.append(f"• {item['name_fa']} — کد: {item['item_code']} — قیمت: {item['unit_price']:,}")
             lines.append(f"  {item['description_fa']}")
-        await message.answer("\n".join(lines)[:3500])
+        await safe_answer(message, "\n".join(lines)[:3500])
 
     @bot.command("buy")
     async def buy(message):
         pid=await get_pid(message)
         parts=(getattr(message,"text","") or "").split()
         if len(parts)<3:
-            await message.answer("نمونه: /buy bld_power 1")
+            await safe_answer(message, "نمونه: /buy bld_power 1")
             return
         try:
-            await message.answer(await market.cart_add(pid,parts[1],float(parts[2])))
+            await safe_answer(message, await market.cart_add(pid,parts[1],float(parts[2])))
         except (ValueError,MarketError) as exc:
-            await message.answer(f"❌ {exc}")
+            await safe_answer(message, f"❌ {exc}")
 
     @bot.command("cart")
     async def cart(message):
         pid=await get_pid(message)
         body,_,_=await market.cart_view(pid)
-        await message.answer(body)
+        await safe_answer(message, body)
 
     @bot.command("checkout")
     async def checkout(message):
         pid=await get_pid(message)
         code=await _player_country(db,pid)
         if not code:
-            await message.answer("ابتدا کشور انتخاب کن.")
+            await safe_answer(message, "ابتدا کشور انتخاب کن.")
             return
         try:
-            await message.answer(await market.checkout(pid,code))
+            await safe_answer(message, await market.checkout(pid,code))
         except MarketError as exc:
-            await message.answer(f"❌ {exc}")
+            await safe_answer(message, f"❌ {exc}")
 
     @bot.command("inventory")
     async def inventory(message):
         pid=await get_pid(message)
         code=await _player_country(db,pid)
         if not code:
-            await message.answer("ابتدا کشور انتخاب کن.")
+            await safe_answer(message, "ابتدا کشور انتخاب کن.")
             return
-        await message.answer(await market.inventory_text(code))
+        await safe_answer(message, await market.inventory_text(code))
 
     @bot.command("trade")
     async def trade_menu(message):
         pid = await get_pid(message)
         code = await _player_country(db, pid)
         if not code:
-            await message.answer("ابتدا کشور انتخاب کن.")
+            await safe_answer(message, "ابتدا کشور انتخاب کن.")
             return
         offers = await trade.list_for(code)
         if not offers:
-            await message.answer(
+            await safe_answer(message, 
                 "🤝 بازار تجارت کشورها\n\n"
                 "هنوز پیشنهادی برای کشور شما ثبت نشده است.\n"
                 "منابع قابل معامله: res_oil، res_gas، res_water، res_power، res_uranium (صلح‌آمیز)، res_minerals\n"
@@ -623,12 +635,12 @@ def register_world_handlers(bot, pool, world, settings):
             )
         lines.append("")
         lines.append("پذیرش: پذیرش تجارت ID | رد: رد تجارت ID")
-        await message.answer("\n".join(lines)[:3500])
+        await safe_answer(message, "\n".join(lines)[:3500])
 
     @bot.command("status")
     async def status(message):
         count = await db.fetchval("SELECT COUNT(*) FROM players WHERE is_active=1")
-        await message.answer(
+        await safe_answer(message, 
             f"🟢 وضعیت ربات: فعال\n🌐 پیام‌رسان: {settings['platform']}\n"
             f"👥 بازیکنان ثبت‌شده: {count}\n🗄 دیتابیس: متصل"
         )
@@ -659,23 +671,23 @@ def register_world_handlers(bot, pool, world, settings):
             pid = await get_pid(message)
             country = await _player_country(db, pid)
             try:
-                await message.answer(await alliances.create(pid, country, text.split(maxsplit=2)[2]))
+                await safe_answer(message, await alliances.create(pid, country, text.split(maxsplit=2)[2]))
             except (AllianceError, IndexError, TypeError) as exc:
-                await message.answer(f"❌ {exc}")
+                await safe_answer(message, f"❌ {exc}")
         elif low.startswith("پیوستن اتحاد "):
             pid = await get_pid(message)
             country = await _player_country(db, pid)
             try:
-                await message.answer(await alliances.join(pid, country, int(text.split()[-1])))
+                await safe_answer(message, await alliances.join(pid, country, int(text.split()[-1])))
             except (AllianceError, ValueError, TypeError) as exc:
-                await message.answer(f"❌ {exc}")
+                await safe_answer(message, f"❌ {exc}")
         elif low == "خروج از اتحاد":
             pid = await get_pid(message)
             country = await _player_country(db, pid)
             try:
-                await message.answer(await alliances.leave(pid, country))
+                await safe_answer(message, await alliances.leave(pid, country))
             except AllianceError as exc:
-                await message.answer(f"❌ {exc}")
+                await safe_answer(message, f"❌ {exc}")
         elif low.startswith("کشورها صفحه "):
             try:
                 await show_countries(message, max(0, int(text.split()[-1]) - 1))
@@ -684,62 +696,62 @@ def register_world_handlers(bot, pool, world, settings):
         elif low.startswith("claim "):
             parts = text.split()
             pid = await get_pid(message)
-            await message.answer(await _claim(pool, db, pid, parts[1]))
+            await safe_answer(message, await _claim(pool, db, pid, parts[1]))
         elif low.startswith("مالیات "):
             pid = await get_pid(message)
             code = await _player_country(db, pid)
             if not code:
-                await message.answer("ابتدا کشور انتخاب کن.")
+                await safe_answer(message, "ابتدا کشور انتخاب کن.")
                 return
             try:
                 rate = float(text.split(maxsplit=1)[1].replace("%", "")) / (100 if "%" in text else 1)
-                await message.answer(await management.set_tax_rate(code, rate, pid))
+                await safe_answer(message, await management.set_tax_rate(code, rate, pid))
             except ValueError:
-                await message.answer("نمونه: مالیات 0.15")
+                await safe_answer(message, "نمونه: مالیات 0.15")
         elif low.startswith("مخارج "):
             pid = await get_pid(message)
             code = await _player_country(db, pid)
             if not code:
-                await message.answer("ابتدا کشور انتخاب کن.")
+                await safe_answer(message, "ابتدا کشور انتخاب کن.")
                 return
             try:
                 rate = float(text.split(maxsplit=1)[1].replace("%", "")) / (100 if "%" in text else 1)
-                await message.answer(await management.set_spending_rate(code, rate, pid))
+                await safe_answer(message, await management.set_spending_rate(code, rate, pid))
             except ValueError:
-                await message.answer("نمونه: مخارج 0.12")
+                await safe_answer(message, "نمونه: مخارج 0.12")
         elif low.startswith("سرمایه‌گذاری "):
             pid = await get_pid(message)
             code = await _player_country(db, pid)
             if not code:
-                await message.answer("ابتدا کشور انتخاب کن.")
+                await safe_answer(message, "ابتدا کشور انتخاب کن.")
                 return
             parts = text.split()
             if len(parts) < 3:
-                await message.answer("نمونه: سرمایه‌گذاری industry 1000")
+                await safe_answer(message, "نمونه: سرمایه‌گذاری industry 1000")
                 return
             try:
-                await message.answer(await management.invest(code, parts[1], float(parts[2]), pid))
+                await safe_answer(message, await management.invest(code, parts[1], float(parts[2]), pid))
             except ValueError:
-                await message.answer("مبلغ سرمایه‌گذاری نامعتبر است.")
+                await safe_answer(message, "مبلغ سرمایه‌گذاری نامعتبر است.")
         elif low.startswith("انتصاب "):
             pid = await get_pid(message)
             code = await _player_country(db, pid)
             if not code:
-                await message.answer("ابتدا کشور انتخاب کن.")
+                await safe_answer(message, "ابتدا کشور انتخاب کن.")
                 return
             parts = text.split(maxsplit=2)
             if len(parts) < 3:
-                await message.answer("نمونه: انتصاب finance علی رضایی")
+                await safe_answer(message, "نمونه: انتصاب finance علی رضایی")
                 return
-            await message.answer(await management.appoint_minister(code, parts[1], parts[2], pid))
+            await safe_answer(message, await management.appoint_minister(code, parts[1], parts[2], pid))
         elif low.startswith("برکناری "):
             pid = await get_pid(message)
             code = await _player_country(db, pid)
             if not code:
-                await message.answer("ابتدا کشور انتخاب کن.")
+                await safe_answer(message, "ابتدا کشور انتخاب کن.")
                 return
             parts = text.split(maxsplit=1)
-            await message.answer(await management.dismiss_minister(code, parts[1], pid))
+            await safe_answer(message, await management.dismiss_minister(code, parts[1], pid))
         elif low in ("فروشگاه","فروشگاه ویژه"):
             await shop(message)
         elif low == "سبد":
@@ -753,57 +765,57 @@ def register_world_handlers(bot, pool, world, settings):
             if len(parts)>=3:
                 pid=await get_pid(message)
                 try:
-                    await message.answer(await market.cart_add(pid,parts[1],float(parts[2])))
+                    await safe_answer(message, await market.cart_add(pid,parts[1],float(parts[2])))
                 except (ValueError,MarketError) as exc:
-                    await message.answer(f"❌ {exc}")
+                    await safe_answer(message, f"❌ {exc}")
             else:
-                await message.answer("نمونه: خرید bld_power 1")
+                await safe_answer(message, "نمونه: خرید bld_power 1")
         elif low.startswith("تجارت پیشنهاد "):
             pid = await get_pid(message)
             own = await _player_country(db, pid)
             parts = text.split()
             if not own:
-                await message.answer("ابتدا کشور انتخاب کن.")
+                await safe_answer(message, "ابتدا کشور انتخاب کن.")
                 return
             if len(parts) != 6:
-                await message.answer("نمونه: تجارت پیشنهاد DE res_oil 100 5000")
+                await safe_answer(message, "نمونه: تجارت پیشنهاد DE res_oil 100 5000")
                 return
             try:
                 result = await trade.create_offer(own, parts[2].upper(), parts[3], float(parts[4]), float(parts[5]), pid)
-                await message.answer(result)
+                await safe_answer(message, result)
             except (ValueError, TradeError) as exc:
-                await message.answer(f"❌ {exc}")
+                await safe_answer(message, f"❌ {exc}")
         elif low.startswith("پذیرش تجارت "):
             pid = await get_pid(message)
             own = await _player_country(db, pid)
             if not own:
-                await message.answer("ابتدا کشور انتخاب کن.")
+                await safe_answer(message, "ابتدا کشور انتخاب کن.")
                 return
             try:
                 offer_id = int(text.split()[-1])
-                await message.answer(await trade.accept(offer_id, own, pid))
+                await safe_answer(message, await trade.accept(offer_id, own, pid))
             except (ValueError, TradeError, TypeError) as exc:
-                await message.answer(f"❌ {exc}")
+                await safe_answer(message, f"❌ {exc}")
         elif low.startswith("رد تجارت "):
             pid = await get_pid(message)
             own = await _player_country(db, pid)
             if not own:
-                await message.answer("ابتدا کشور انتخاب کن.")
+                await safe_answer(message, "ابتدا کشور انتخاب کن.")
                 return
             try:
                 offer_id = int(text.split()[-1])
-                await message.answer(await trade.reject(offer_id, own))
+                await safe_answer(message, await trade.reject(offer_id, own))
             except (ValueError, TradeError, TypeError) as exc:
-                await message.answer(f"❌ {exc}")
+                await safe_answer(message, f"❌ {exc}")
         elif low in ("تیک اقتصادی", "بودجه"):
             pid = await get_pid(message)
             code = await _player_country(db, pid)
             if not code:
-                await message.answer("ابتدا کشور انتخاب کن.")
+                await safe_answer(message, "ابتدا کشور انتخاب کن.")
                 return
             result = await management.apply_budget_tick(code)
             produced = await market.produce_buildings(code)
-            await message.answer(
+            await safe_answer(message, 
                 f"✅ دوره بودجه اجرا شد\nدرآمد: {result['income']:,.0f}\n"
                 f"هزینه: {result['expense']:,.0f}\nخزانه: {result['treasury']:,.0f}\n"
                 f"تولید زیرساخت‌ها: {produced} مورد"
