@@ -5,12 +5,12 @@ import asyncio
 import logging
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import timezone
 
 import asyncpg
 from peyk import Bot
 
-from config.runtime import load_runtime_config
+from runtime_config import load_runtime_config
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
