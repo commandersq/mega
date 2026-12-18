@@ -467,6 +467,14 @@ class Database:
                 PlatformUser.user_id == str(user_id),
             ))
 
+    async def is_platform_user_banned(self, platform, user_id):
+        async with self.sessions() as session:
+            row = await session.scalar(select(PlatformUser.is_banned).where(
+                PlatformUser.platform == str(platform),
+                PlatformUser.user_id == str(user_id),
+            ))
+            return bool(row)
+
     async def set_platform_user_banned(self, platform, user_id, banned=True):
         async with self.sessions() as session:
             row = await session.scalar(select(PlatformUser).where(
