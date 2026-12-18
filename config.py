@@ -12,14 +12,14 @@ RUBIKA_BOT_TOKEN = os.getenv("RUBIKA_BOT_TOKEN", "").strip()
 SPLUS_BOT_TOKEN = os.getenv("SPLUS_BOT_TOKEN", "").strip()
 MAIN_BOT_TOKEN = os.getenv("MAIN_BOT_TOKEN", "").strip()
 # Set the actual value in Railway > dkrobot > Variables (keep credentials out of GitHub).
-DATABASE_URL = os.getenv("DATABASE_URL", "DATABASE_URL=postgresql://postgres:phJuhaHKOzTCCmQioVFvCNSwIRXyBjne@postgres.railway.internal:5432/railway").strip()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 # User IDs are different on each messenger.
 OWNER_IDS = {
-    "bale": os.getenv("BALE_OWNER_ID", "1967315238").strip(),
-    "splus": os.getenv("SPLUS_OWNER_ID", "30530137").strip(),
-    "telegram": os.getenv("TELEGRAM_OWNER_ID", "").strip(),
-    "rubika": os.getenv("RUBIKA_OWNER_ID", "").strip(),
+    "bale": "1967315238",
+    "splus": "30530137",
+    "telegram": "",
+    "rubika": "",
 }
 # Backward-compatible legacy setting.
 OWNER_ID = int(OWNER_IDS["bale"] or "1967315238")
