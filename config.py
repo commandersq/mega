@@ -4,15 +4,15 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Secrets are supplied through Railway Variables or a local .env file.
-# Never commit real tokens or database credentials to GitHub.
+# Main bot tokens are read from this private GitHub config.py file.
+# DATABASE_URL and non-token runtime settings are supplied through Railway Variables.
 BALE_BOT_TOKEN = "856112327:M-4YNGqGar42I6f90cl_ek3_qTdRVa-FIy8"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
 TELEGRAM_BOT_TOKEN = "9111752301:AAFEUC-cTTyqPSjKAJPVUCjjfQFQYx5tRgw"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
 RUBIKA_BOT_TOKEN = "DCGFHD0CPCZTWJCHSKEPICVXYTONCFLLFZNBFLZRCQVHNYGCYJTCEQQXKFSGWSZB"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
 SPLUS_BOT_TOKEN = "71746589:2gEngabQLAk7ohkZSULlTlQfYtEoecjLUI4"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
 MAIN_BOT_TOKEN = ""  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
 # Set the actual value in Railway > dkrobot > Variables (keep credentials out of GitHub).
-DATABASE_URL = os.getenv("DATABASE_URL", "DATABASE_URL=postgresql://postgres:phJuhaHKOzTCCmQioVFvCNSwIRXyBjne@postgres.railway.internal:5432/railway").strip()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 # User IDs are different on each messenger.
 OWNER_IDS = {
