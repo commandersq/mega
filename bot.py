@@ -44,6 +44,7 @@ async def _run_main_bot(token, platform, manager, logger):
             bot = create_bot(token, platform)
             me = await asyncio.wait_for(bot.me(), timeout=25)
             register_main_handlers(bot, manager, platform)
+            manager.main_bots[platform] = bot
 
             logger.info(
                 "Starting mother-bot polling: platform=%s username=@%s",
@@ -64,6 +65,8 @@ async def _run_main_bot(token, platform, manager, logger):
                 delay,
             )
         finally:
+            if manager.main_bots.get(platform) is bot:
+                manager.main_bots.pop(platform, None)
             await _close_bot(bot, platform, logger)
 
         if time.monotonic() - cycle_started >= 60:
