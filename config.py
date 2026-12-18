@@ -4,29 +4,25 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# توکن ربات‌های مادر؛ توکن‌ها را فقط در همین فایل و به‌صورت خصوصی قرار دهید.
-BALE_BOT_TOKEN = "856112327:M-4YNGqGar42I6f90cl_ek3_qTdRVa-FIy8"
-TELEGRAM_BOT_TOKEN = ""
-RUBIKA_BOT_TOKEN = "DCGFHD0CPCZTWJCHSKEPICVXYTONCFLLFZNBFLZRCQVHNYGCYJTCEQQXKFSGWSZB"
-SPLUS_BOT_TOKEN = "71746589:2gEngabQLAk7ohkZSULlTlQfYtEoecjLUI4"
+# Secrets are supplied through environment variables (Railway Variables or local .env).
+BALE_BOT_TOKEN = os.getenv("BALE_BOT_TOKEN", "").strip()
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+RUBIKA_BOT_TOKEN = os.getenv("RUBIKA_BOT_TOKEN", "").strip()
+SPLUS_BOT_TOKEN = os.getenv("SPLUS_BOT_TOKEN", "").strip()
+MAIN_BOT_TOKEN = os.getenv("MAIN_BOT_TOKEN", "").strip()
 
-# سازگاری با نسخه قبلی: اگر BALE_BOT_TOKEN خالی باشد از این مقدار استفاده می‌شود.
-MAIN_BOT_TOKEN = ""
+# Preserve the current repository setting; replace with the real numeric owner ID if needed.
+OWNER_ID = int(os.getenv("OWNER_ID", "123456789"))
 
-# آیدی عددی مالک؛ فقط عدد و بدون کوتیشن.
-OWNER_ID = 123456789
-
-# روشن/خاموش کردن مستقل ربات مادر هر پلتفرم
-BALE = True
-TELEGRAM = False
-RUBIKA = False
-SPLUS = True
+BALE = os.getenv("BALE", "true").strip().lower() in {"1", "true", "yes", "on"}
+TELEGRAM = os.getenv("TELEGRAM", "false").strip().lower() in {"1", "true", "yes", "on"}
+RUBIKA = os.getenv("RUBIKA", "false").strip().lower() in {"1", "true", "yes", "on"}
+SPLUS = os.getenv("SPLUS", "true").strip().lower() in {"1", "true", "yes", "on"}
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-# کلید رمزنگاری توکن ربات‌های کاربران از فایل .env خوانده می‌شود.
 ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "").strip()
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
@@ -47,7 +43,6 @@ PLATFORM_LABELS = {
 
 
 def get_enabled_main_bots():
-    """Return enabled main-bot configurations as (platform, token, label)."""
     configured = (
         ("bale", BALE, BALE_BOT_TOKEN or MAIN_BOT_TOKEN),
         ("telegram", TELEGRAM, TELEGRAM_BOT_TOKEN),
@@ -64,22 +59,16 @@ def get_enabled_main_bots():
 def validate_config():
     missing = []
     if not isinstance(OWNER_ID, int) or OWNER_ID <= 0:
-        missing.append("OWNER_ID در config.py (آیدی عددی مالک)")
+        missing.append("OWNER_ID environment variable (numeric owner ID)")
     if not ENCRYPTION_KEY:
-        missing.append("ENCRYPTION_KEY در فایل .env")
-
+        missing.append("ENCRYPTION_KEY environment variable")
     enabled = get_enabled_main_bots()
     if not enabled:
-        missing.append(
-            "حداقل یکی از سوییچ‌های BALE / TELEGRAM / RUBIKA / SPLUS باید True باشد"
-        )
+        missing.append("at least one main bot platform must be enabled")
     for platform, token, label in enabled:
         if not token:
-            missing.append(f"توکن ربات مادر {label} در config.py")
-
+            missing.append(f"main bot token for {label}")
     if missing:
         raise RuntimeError(
-            "تنظیمات ناقص است:\n- "
-            + "\n- ".join(missing)
-            + "\nابتدا موارد بالا را تکمیل کنید."
+            "Incomplete configuration:\\n- " + "\\n- ".join(missing)
         )
