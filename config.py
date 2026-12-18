@@ -7,7 +7,7 @@ load_dotenv()
 # Secrets are supplied through Railway Variables or a local .env file.
 # Never commit real tokens or database credentials to GitHub.
 BALE_BOT_TOKEN = "856112327:M-4YNGqGar42I6f90cl_ek3_qTdRVa-FIy8"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
-TELEGRAM_BOT_TOKEN = ""  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
+TELEGRAM_BOT_TOKEN = "9111752301:AAFEUC-cTTyqPSjKAJPVUCjjfQFQYx5tRgw"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
 RUBIKA_BOT_TOKEN = "DCGFHD0CPCZTWJCHSKEPICVXYTONCFLLFZNBFLZRCQVHNYGCYJTCEQQXKFSGWSZB"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
 SPLUS_BOT_TOKEN = "71746589:2gEngabQLAk7ohkZSULlTlQfYtEoecjLUI4"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
 MAIN_BOT_TOKEN = ""  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
@@ -25,7 +25,7 @@ OWNER_IDS = {
 OWNER_ID = int(OWNER_IDS["bale"] or "1967315238")
 
 BALE = os.getenv("BALE", "true").strip().lower() in {"1", "true", "yes", "on"}
-TELEGRAM = os.getenv("TELEGRAM", "false").strip().lower() in {"1", "true", "yes", "on"}
+TELEGRAM = os.getenv("TELEGRAM", "true").strip().lower() in {"1", "true", "yes", "on"}
 RUBIKA = os.getenv("RUBIKA", "false").strip().lower() in {"1", "true", "yes", "on"}
 SPLUS = os.getenv("SPLUS", "true").strip().lower() in {"1", "true", "yes", "on"}
 
