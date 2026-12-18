@@ -12,6 +12,7 @@ from engine.world_engine import WorldEngine
 from engine.economy_engine import EconomyEngine
 from modules.countries.management import CountryManagement
 from modules.trade.service import TradeService, TradeError
+from modules.news.service import NewsService
 from modules.markets.service import MarketService, MarketError, CATEGORY_FA, LIMITED_CATEGORIES
 from bot.keyboards.main_menu import main_menu_text, countries_page_text, management_help
 from bot.handlers.start import WELCOME
@@ -190,8 +191,9 @@ async def bootstrap_world(pool):
         """)
     trade = TradeService(db)
     market = MarketService(db, world)
+    news_service = NewsService(db, world)
     await market.ensure_seed()
-    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market}
+    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market, "news": news_service}
 
 
 async def _identity(pool, platform, message, *, count_start=False):
@@ -269,18 +271,19 @@ def register_world_handlers(bot, pool, world, settings):
     management = world["management"]
     trade = world["trade"]
     market = world["market"]
+    news_service = world["news"]
 
     async def get_pid(message):
         return (await _identity(pool, settings["platform"], message))[0]
 
-    async def show_countries(message):
+    async def show_countries(message, page=0):
         rows = await db.fetch(
             """
             SELECT c.country_code,c.name_fa,c.name_en,c.flag,c.owner_player_id
             FROM countries c ORDER BY c.name_fa NULLS LAST,c.country_code
             """
         )
-        await message.answer(countries_page_text(rows, 0, 25))
+        await message.answer(countries_page_text(rows, max(0, int(page)), 10))
 
     async def show_country(message):
         pid = await get_pid(message)
@@ -322,7 +325,14 @@ def register_world_handlers(bot, pool, world, settings):
 
     @bot.command("countries")
     async def countries(message):
-        await show_countries(message)
+        parts = (getattr(message, "text", "") or "").split()
+        page = 0
+        if len(parts) > 1:
+            try:
+                page = max(0, int(parts[1]) - 1)
+            except ValueError:
+                page = 0
+        await show_countries(message, page)
 
     @bot.command("claim")
     async def claim(message):
@@ -344,6 +354,15 @@ def register_world_handlers(bot, pool, world, settings):
     @bot.command("management")
     async def management_help_command(message):
         await message.answer(management_help())
+
+    @bot.command("report")
+    async def report(message):
+        pid = await get_pid(message)
+        code = await _player_country(db, pid)
+        if not code:
+            await message.answer("ابتدا کشور انتخاب کن.")
+            return
+        await message.answer(await news_service.initial_country_report(code))
 
     @bot.command("news")
     async def news(message):
@@ -477,6 +496,13 @@ def register_world_handlers(bot, pool, world, settings):
             await management_help_command(message)
         elif low in ("اخبار",):
             await news(message)
+        elif low in ("گزارش کشور", "گزارش اولیه"):
+            await report(message)
+        elif low.startswith("کشورها صفحه "):
+            try:
+                await show_countries(message, max(0, int(text.split()[-1]) - 1))
+            except ValueError:
+                await show_countries(message, 0)
         elif low.startswith("claim "):
             parts = text.split()
             pid = await get_pid(message)
@@ -598,7 +624,9 @@ def register_world_handlers(bot, pool, world, settings):
                 await message.answer("ابتدا کشور انتخاب کن.")
                 return
             result = await management.apply_budget_tick(code)
+            produced = await market.produce_buildings(code)
             await message.answer(
                 f"✅ دوره بودجه اجرا شد\nدرآمد: {result['income']:,.0f}\n"
-                f"هزینه: {result['expense']:,.0f}\nخزانه: {result['treasury']:,.0f}"
+                f"هزینه: {result['expense']:,.0f}\nخزانه: {result['treasury']:,.0f}\n"
+                f"تولید زیرساخت‌ها: {produced} مورد"
             )
