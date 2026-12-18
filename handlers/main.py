@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from peyk import Bot, F
@@ -282,6 +283,9 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
         if not user or not owner_id or str(user.id) != owner_id:
             await _answer(message, "⛔ دسترسی به پنل مالک ندارید.")
             return
+        await manager.db.record_platform_user(
+            platform, user.id, getattr(user, "username", ""), getattr(user, "first_name", "")
+        )
         chat = getattr(message, "chat", None)
         chat_type = getattr(chat, "type", "")
         chat_type = getattr(chat_type, "value", chat_type)
