@@ -11,6 +11,7 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 RUBIKA_BOT_TOKEN = os.getenv("RUBIKA_BOT_TOKEN", "").strip()
 SPLUS_BOT_TOKEN = os.getenv("SPLUS_BOT_TOKEN", "").strip()
 MAIN_BOT_TOKEN = os.getenv("MAIN_BOT_TOKEN", "").strip()
+# Set the actual value in Railway > dkrobot > Variables (keep credentials out of GitHub).
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 # User IDs are different on each messenger.
