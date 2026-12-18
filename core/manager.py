@@ -184,6 +184,7 @@ class BotManager:
                     record.id,
                     str(record.owner_id),
                     self,
+                    platform=platform,
                 )
                 logger.info(
                     "Starting managed bot polling: id=%s platform=%s",
