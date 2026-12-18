@@ -400,3 +400,74 @@ class Database:
                 select(BotUser.user_id).where(BotUser.bot_id == bot_id)
             )
             return list(rows)
+
+    async def record_platform_user(self, platform, user_id, username="", first_name=""):
+        now = datetime.now(timezone.utc)
+        async with self.sessions() as session:
+            async with session.begin():
+                row = await session.scalar(select(PlatformUser).where(
+                    PlatformUser.platform == str(platform),
+                    PlatformUser.user_id == str(user_id),
+                ))
+                if row is None:
+                    row = PlatformUser(
+                        platform=str(platform), user_id=str(user_id),
+                        username=str(username or ""), first_name=str(first_name or ""),
+                        first_seen=now, last_seen=now, message_count=1,
+                    )
+                    session.add(row)
+                else:
+                    row.last_seen = now
+                    row.message_count += 1
+                    if username:
+                        row.username = str(username)
+                    if first_name:
+                        row.first_name = str(first_name)
+                return bool(row.is_banned)
+
+    async def platform_user_counts(self):
+        async with self.sessions() as session:
+            rows = await session.execute(
+                select(PlatformUser.platform, func.count(PlatformUser.id))
+                .group_by(PlatformUser.platform)
+            )
+            return {str(platform): int(count or 0) for platform, count in rows}
+
+    async def list_platform_users(self, platform=None, offset=0, limit=10):
+        async with self.sessions() as session:
+            query = select(PlatformUser)
+            if platform:
+                query = query.where(PlatformUser.platform == str(platform))
+            rows = await session.scalars(
+                query.order_by(PlatformUser.last_seen.desc(), PlatformUser.id.desc())
+                .offset(max(0, int(offset))).limit(max(1, min(int(limit), 50)))
+            )
+            return list(rows)
+
+    async def get_platform_user(self, platform, user_id):
+        async with self.sessions() as session:
+            return await session.scalar(select(PlatformUser).where(
+                PlatformUser.platform == str(platform),
+                PlatformUser.user_id == str(user_id),
+            ))
+
+    async def set_platform_user_banned(self, platform, user_id, banned=True):
+        async with self.sessions() as session:
+            row = await session.scalar(select(PlatformUser).where(
+                PlatformUser.platform == str(platform),
+                PlatformUser.user_id == str(user_id),
+            ))
+            if row is None:
+                return False
+            row.is_banned = bool(banned)
+            await session.commit()
+            return True
+
+    async def platform_user_ids(self, platform):
+        async with self.sessions() as session:
+            rows = await session.scalars(select(PlatformUser.user_id).where(
+                PlatformUser.platform == str(platform),
+                PlatformUser.is_banned.is_(False),
+            ))
+            return list(rows)
+
