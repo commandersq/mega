@@ -1,10 +1,14 @@
-"""Runtime configuration loader. Reads config.py without printing or changing secrets."""
+"""Runtime configuration loader for the four Peyk platforms.
+Reads config.py at application runtime; never prints or changes secret values.
+"""
 from __future__ import annotations
+
 import importlib.util
 import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+PLATFORMS = ("bale", "splus", "rubika", "telegram")
 
 def _local():
     path = ROOT / "config.py"
@@ -29,22 +33,29 @@ def _value(local, names, default=None):
     return default
 
 def _token_from_map(local, platform):
-    if local is None:
-        return None
-    mapping = getattr(local, "BOT_TOKENS", None)
+    mapping = getattr(local, "BOT_TOKENS", None) if local is not None else None
     if not isinstance(mapping, dict):
         return None
     aliases = {
         "bale": ("bale", "BALE", "bale_bot", "BALE_BOT"),
         "splus": ("splus", "SPLUS", "soroush", "SOROUSH", "soroush_plus"),
-        "telegram": ("telegram", "TELEGRAM"),
         "rubika": ("rubika", "RUBIKA"),
+        "telegram": ("telegram", "TELEGRAM"),
     }
-    for key in aliases.get(platform, (platform, platform.upper())):
+    for key in aliases[platform]:
         value = mapping.get(key)
-        if value:
+        if value is not None and str(value).strip():
             return str(value).strip()
     return None
+
+def _token(local, platform):
+    names = {
+        "bale": ("BALE_BOT_TOKEN", "BALE_TOKEN", "BALE"),
+        "splus": ("SPLUS_BOT_TOKEN", "SOROUSH_BOT_TOKEN", "SPLUS_TOKEN", "SPLUS"),
+        "rubika": ("RUBIKA_BOT_TOKEN", "RUBIKA_TOKEN", "RUBIKA"),
+        "telegram": ("TELEGRAM_BOT_TOKEN", "TELEGRAM_TOKEN", "TELEGRAM"),
+    }
+    return _value(local, names[platform]) or _token_from_map(local, platform)
 
 def _owner_id(local):
     raw = _value(local, ("OWNER_ID", "OWNER_IDS"), 0)
@@ -57,30 +68,33 @@ def _owner_id(local):
     except (TypeError, ValueError):
         return 0
 
-def load_runtime_config():
+def load_runtime_configs():
     local = _local()
-    platform = str(_value(local, ("PEYK_PLATFORM", "BOT_PLATFORM", "PLATFORM"), "bale")).strip().lower()
-    if platform in ("soroush", "soroush_plus", "soroush-plus"):
-        platform = "splus"
-    if platform not in ("bale", "splus", "telegram", "rubika"):
-        raise ValueError("PEYK_PLATFORM must be bale, splus, telegram, or rubika")
-
-    token_names = {
-        "bale": ("BALE_BOT_TOKEN", "BALE_TOKEN", "BOT_TOKEN"),
-        "splus": ("SPLUS_BOT_TOKEN", "SOROUSH_BOT_TOKEN", "SPLUS_TOKEN", "BOT_TOKEN"),
-        "telegram": ("TELEGRAM_BOT_TOKEN", "TELEGRAM_TOKEN", "BOT_TOKEN"),
-        "rubika": ("RUBIKA_BOT_TOKEN", "RUBIKA_TOKEN", "BOT_TOKEN"),
-    }
-    token = _value(local, token_names[platform]) or _token_from_map(local, platform)
     database_url = _value(local, ("DATABASE_URL", "POSTGRES_URL"), "")
-    if not token:
-        raise ValueError(f"Bot token for platform {platform!r} is missing in config.py or environment.")
     if not database_url:
         raise ValueError("DATABASE_URL is missing in config.py or environment.")
-    return {
-        "platform": platform,
-        "token": str(token).strip(),
-        "database_url": str(database_url).strip(),
-        "owner_id": _owner_id(local),
-        "bot_name": str(_value(local, ("BOT_NAME",), "WORLD WAR") or "WORLD WAR"),
-    }
+
+    configs = {}
+    missing = []
+    bot_name = str(_value(local, ("BOT_NAME",), "WORLD WAR") or "WORLD WAR")
+    owner_id = _owner_id(local)
+
+    for platform in PLATFORMS:
+        token = _token(local, platform)
+        if not token:
+            missing.append(platform)
+            continue
+        configs[platform] = {
+            "platform": platform,
+            "token": str(token).strip(),
+            "database_url": str(database_url).strip(),
+            "owner_id": owner_id,
+            "bot_name": bot_name,
+        }
+
+    if missing:
+        raise ValueError(
+            "Missing bot token(s) for: " + ", ".join(missing)
+            + ". Configure all four platform tokens before starting the service."
+        )
+    return configs

@@ -1,4 +1,4 @@
-"""WORLD WAR — Peyk runtime entrypoint."""
+"""WORLD WAR — Peyk multi-platform runtime entrypoint."""
 from __future__ import annotations
 
 import asyncio
@@ -10,7 +10,7 @@ from datetime import timezone
 import asyncpg
 from peyk import Bot
 
-from runtime_config import load_runtime_config
+from runtime_config import load_runtime_configs
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -79,7 +79,7 @@ def register_handlers(bot, pool, settings):
                 "برای دیدن فرمان‌ها: /help"
             )
         except Exception:
-            log.exception("start handler failed")
+            log.exception("start handler failed | platform=%s", settings["platform"])
             await message.answer("❌ فعلاً در ثبت اطلاعات مشکلی پیش آمد. کمی بعد دوباره /start را بزن.")
 
     @bot.command("help")
@@ -122,7 +122,7 @@ def register_handlers(bot, pool, settings):
                 f"تاریخ عضویت: {joined}\nتعداد ورود با /start: {row['starts_count']}"
             )
         except Exception:
-            log.exception("profile handler failed")
+            log.exception("profile handler failed | platform=%s", settings["platform"])
             await message.answer("❌ دریافت پروفایل انجام نشد.")
 
     @bot.command("status")
@@ -137,11 +137,11 @@ def register_handlers(bot, pool, settings):
                 "🟢 وضعیت ربات: فعال\n"
                 f"🌐 پیام‌رسان: {settings['platform']}\n"
                 f"👥 بازیکنان ثبت‌شده: {total}\n"
-                f"🗄 دیتابیس: متصل\n"
+                "🗄 دیتابیس: متصل\n"
                 f"🕒 زمان دیتابیس: {db_time:%Y-%m-%d %H:%M:%S UTC}"
             )
         except Exception:
-            log.exception("status handler failed")
+            log.exception("status handler failed | platform=%s", settings["platform"])
             await message.answer("🟠 ربات فعال است، اما بررسی دیتابیس با خطا روبه‌رو شد.")
 
     @bot.message()
@@ -169,22 +169,30 @@ def register_handlers(bot, pool, settings):
             await start(message)
 
 async def async_main():
-    settings = load_runtime_config()
+    settings_by_platform = load_runtime_configs()
+    first = next(iter(settings_by_platform.values()))
     pool = await asyncpg.create_pool(
-        dsn=settings["database_url"],
+        dsn=first["database_url"],
         min_size=1,
         max_size=int(os.getenv("DATABASE_POOL_MAX_SIZE", "5")),
         command_timeout=30,
     )
+    bots = []
     try:
         async with pool.acquire() as connection:
             await connection.execute(SCHEMA)
             await connection.fetchval("SELECT 1")
 
-        bot = Bot(settings["token"], platform=settings["platform"])
-        register_handlers(bot, pool, settings)
-        log.info("WORLD WAR runtime ready | platform=%s", settings["platform"])
-        await bot.run_async()
+        for platform, settings in settings_by_platform.items():
+            bot = Bot(settings["token"], platform=platform)
+            register_handlers(bot, pool, settings)
+            bots.append((platform, bot))
+            log.info("WORLD WAR bot configured | platform=%s", platform)
+
+        if len(bots) != 4:
+            raise RuntimeError("WORLD WAR requires all four platform tokens.")
+
+        await asyncio.gather(*(bot.run_async() for _, bot in bots))
     finally:
         await pool.close()
 
