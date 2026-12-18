@@ -14,10 +14,10 @@ OWNER_ID = int(OWNER_IDS["bale"])
 # ── Bot tokens ──────────────────────────────────────────────────────────
 # Fill these values manually. Do not add spaces around the tokens.
 BOT_TOKENS = {
-    "bale": "",
-    "telegram": "",
-    "rubika": "",
-    "splus": "",
+    "bale": "1662877163:dnx0s4hjXD6TTxESxSp5eZfT_lU2mABi6bg",
+    "telegram": "9017899979:AAF08wJdKmI5HSFbU7Ynit5LxsPBqBVDWOg",
+    "rubika": "DCHCDI0WPUSDEULBQQKOKMJFTFTYDYEZRPAASTANUGIARUQUKWCDYOAPTHOXNIXS",
+    "splus": "71758808:iBp1jPXhG053Goo2E4fHg3XarOnoWimTHpM",
 }
 
 # Backward-compatible token names.
@@ -29,7 +29,7 @@ MAIN_BOT_TOKEN = BALE_BOT_TOKEN
 
 # ── Database ────────────────────────────────────────────────────────────
 # Paste the full PostgreSQL connection URL here.
-DATABASE_URL = ""
+DATABASE_URL = "postgresql://postgres:phJuhaHKOzTCCmQioVFvCNSwIRXyBjne@postgres.railway.internal:5432/railway"
 
 # ── Platform switches ──────────────────────────────────────────────────
 BALE = True
