@@ -18,7 +18,7 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 OWNER_IDS = {
     "bale": "1967315238",
     "splus": "30530137",
-    "telegram": "",
+    "telegram": "7220599737",
     "rubika": "",
 }
 # Backward-compatible legacy setting.
