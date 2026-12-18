@@ -16,6 +16,7 @@ class BotManager:
         self.db = db
         self.cipher = cipher
         self.running = {}
+        self.main_bots = {}
         self.user_states = {}
         self._start_locks = {}
         self._registration_locks = {}
