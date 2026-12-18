@@ -103,7 +103,7 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
 
     def owner_root_keyboard():
         return owner_keyboard([
-            ("👥 لیست کاربران", "🌐 کاربران همه پیام‌رسان‌ها"),
+            ("👥 لیست کاربران",),
             ("🤖 لیست ربات‌های من",),
             ("🛡 بن کاربر", "♻️ آنبن کاربر"),
             ("✉️ پیام شخصی", "📊 آمار کاربران"),
@@ -129,7 +129,7 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
         }.get(label)
 
     def platform_label_for(key):
-        return {"bale": "بله", "rubika": "روبیکا", "splus": "سروش", "telegram": "تلگرام"}.get(key, key)
+        return {"bale": "بله", "splus": "سروش", "telegram": "تلگرام"}.get(key, key)
 
     async def show_owner_users(message, selected_platform=None, offset=0):
         users = await manager.db.list_platform_users(selected_platform, offset=offset, limit=8)
@@ -352,7 +352,7 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
             message,
             "🛡 پنل مالک Dkgap\n\n"
             f"مجموع کاربران ثبت‌شده: {total}\n"
-            f"بله: {counts.get('bale', 0)} | روبیکا: {counts.get('rubika', 0)}\n"
+            f"بله: {counts.get('bale', 0)}\n"
             f"سروش: {counts.get('splus', 0)} | تلگرام: {counts.get('telegram', 0)}\n\n"
             "عملیات موردنظر را انتخاب کن:",
             reply_markup=owner_root_keyboard(),
@@ -390,7 +390,8 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                 return
 
             if text == "👥 لیست کاربران":
-                await show_owner_users(message, platform, 0)
+                # The owner list is global, regardless of which mother bot opened the panel.
+                await show_owner_users(message, None, 0)
                 return
             if text == "🌐 کاربران همه پیام‌رسان‌ها":
                 await show_owner_users(message, None, 0)
@@ -406,7 +407,6 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                     "📊 آمار کاربران\n\n"
                     f"کل (مجموع شناسه‌ها در پیام‌رسان‌ها): {total}\n"
                     f"بله: {counts.get('bale', 0)}\n"
-                    f"روبیکا: {counts.get('rubika', 0)}\n"
                     f"سروش: {counts.get('splus', 0)}\n"
                     f"تلگرام: {counts.get('telegram', 0)}",
                     reply_markup=owner_root_keyboard(),
