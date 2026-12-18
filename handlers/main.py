@@ -1,8 +1,9 @@
 import logging
 
 from peyk import Bot, F
+from peyk.keyboard import ReplyKeyboardBuilder
 
-from config import PLATFORM_LABELS, MAX_BOTS_PER_USER, MAX_ACTIVE_BOTS_PER_USER
+from config import PLATFORM_LABELS, OWNER_IDS, MAX_BOTS_PER_USER, MAX_ACTIVE_BOTS_PER_USER
 from keyboards import (
     main_keyboard,
     bot_list_keyboard,
@@ -83,6 +84,115 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
     platform = state_key
     platform_label = PLATFORM_LABELS[platform]
 
+    owner_id = str(OWNER_IDS.get(platform, "") or "")
+
+    def owner_keyboard(rows):
+        keyboard = ReplyKeyboardBuilder()
+        sizes = []
+        for row in rows:
+            labels = list(row)
+            if not labels:
+                continue
+            for label in labels:
+                keyboard.button(text=label)
+            sizes.append(len(labels))
+        if sizes:
+            keyboard.adjust(*sizes)
+        return keyboard.as_markup(resize_keyboard=True, is_persistent=True)
+
+    def owner_root_keyboard():
+        return owner_keyboard([
+            ("👥 لیست کاربران", "🌐 کاربران همه پیام‌رسان‌ها"),
+            ("🛡 بن کاربر", "♻️ آنبن کاربر"),
+            ("✉️ پیام شخصی", "📊 آمار کاربران"),
+            ("📢 پیام همگانی",),
+            ("↩️ بستن پنل",),
+        ])
+
+    def platform_keyboard(back=True):
+        rows = [
+            ("بله", "روبیکا"),
+            ("سروش", "تلگرام"),
+        ]
+        if back:
+            rows.append(("انصراف",))
+        return owner_keyboard(rows)
+
+    def platform_from_label(label):
+        return {
+            "بله": "bale",
+            "روبیکا": "rubika",
+            "سروش": "splus",
+            "سروش‌پلاس": "splus",
+            "تلگرام": "telegram",
+        }.get(label)
+
+    def platform_label_for(key):
+        return {"bale": "بله", "rubika": "روبیکا", "splus": "سروش", "telegram": "تلگرام"}.get(key, key)
+
+    async def show_owner_users(message, selected_platform=None, offset=0):
+        users = await manager.db.list_platform_users(selected_platform, offset=offset, limit=8)
+        if not users:
+            await _answer(message, "هنوز کاربری در این بخش ثبت نشده است.", reply_markup=owner_root_keyboard())
+            return
+        rows = []
+        for item in users:
+            label = f"👤 {platform_label_for(item.platform)} | {item.user_id}"
+            rows.append((label,))
+        nav = []
+        if offset > 0:
+            nav.append("⬅️ صفحه قبل")
+        if len(users) == 8:
+            nav.append("صفحه بعد ➡️")
+        if nav:
+            rows.append(tuple(nav))
+        rows.append(("↩️ بازگشت به پنل مالک",))
+        manager.set_state(platform, str(message.from_user.id),
+                           f"owner_users:{selected_platform or 'all'}:{offset}")
+        await _answer(message, "👥 فهرست کاربران\nبرای مشاهده جزئیات، روی کاربر موردنظر بزن:", reply_markup=owner_keyboard(rows))
+
+    async def show_owner_user(message, target_platform, target_id):
+        item = await manager.db.get_platform_user(target_platform, target_id)
+        if not item:
+            await _answer(message, "این کاربر در فهرست ثبت‌شده‌ها پیدا نشد.", reply_markup=owner_root_keyboard())
+            return
+        manager.set_state(platform, str(message.from_user.id), f"owner_user_detail:{target_platform}:{target_id}")
+        status = "مسدود" if item.is_banned else "فعال"
+        username = f"@{item.username}" if item.username else "ثبت نشده"
+        await _answer(
+            message,
+            "👤 جزئیات کاربر\n\n"
+            f"پیام‌رسان: {platform_label_for(target_platform)}\n"
+            f"شناسه: {target_id}\n"
+            f"نام: {item.first_name or 'ثبت نشده'}\n"
+            f"نام کاربری: {username}\n"
+            f"وضعیت: {status}\n"
+            f"تعداد پیام‌ها: {item.message_count}",
+            reply_markup=owner_keyboard([
+                ("🚫 بن همین کاربر", "♻️ آنبن همین کاربر"),
+                ("✉️ پیام به همین کاربر",),
+                ("↩️ بازگشت به فهرست",),
+            ]),
+        )
+
+    async def send_owner_broadcast(target, body):
+        targets = ["bale", "rubika", "splus", "telegram"] if target == "all" else [target]
+        sent = failed = skipped = 0
+        for target_platform in targets:
+            sender = manager.main_bots.get(target_platform)
+            if sender is None:
+                skipped += 1
+                continue
+            recipients = await manager.db.platform_user_ids(target_platform)
+            for recipient in recipients:
+                try:
+                    await sender.send_message(recipient, body)
+                    sent += 1
+                except Exception:
+                    failed += 1
+                await asyncio.sleep(0.06)
+        return sent, failed, skipped
+
     async def show_bot_list(message, uid):
         records = await manager.db.list_bots(uid, platform=platform)
         if not records:
@@ -128,6 +238,11 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
         user = message.from_user
         if not user:
             return
+        banned = await manager.db.record_platform_user(
+            platform, user.id, getattr(user, "username", ""), getattr(user, "first_name", "")
+        )
+        if banned and str(user.id) != owner_id:
+            return
         manager.clear_state(platform, str(user.id))
         total_count, active_count = await manager.db.bot_counts(str(user.id), platform)
         first_name = getattr(user, "first_name", None) or getattr(user, "username", None) or "کاربر"
@@ -159,6 +274,33 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
             f"🌐 پلتفرم: {platform_label}",
         )
 
+    @bot.command("owner")
+    async def owner_panel(message):
+        if not manager.claim_message(platform, message):
+            return
+        user = message.from_user
+        if not user or not owner_id or str(user.id) != owner_id:
+            await _answer(message, "⛔ دسترسی به پنل مالک ندارید.")
+            return
+        chat = getattr(message, "chat", None)
+        chat_type = getattr(chat, "type", "")
+        chat_type = getattr(chat_type, "value", chat_type)
+        if str(chat_type).lower() not in {"private", ""}:
+            await _answer(message, "برای امنیت، پنل مالک را در گفت‌وگوی خصوصی باز کن.")
+            return
+        manager.clear_state(platform, str(user.id))
+        counts = await manager.db.platform_user_counts()
+        total = sum(counts.values())
+        await _answer(
+            message,
+            "🛡 پنل مالک Dkgap\n\n"
+            f"مجموع کاربران ثبت‌شده: {total}\n"
+            f"بله: {counts.get('bale', 0)} | روبیکا: {counts.get('rubika', 0)}\n"
+            f"سروش: {counts.get('splus', 0)} | تلگرام: {counts.get('telegram', 0)}\n\n"
+            "عملیات موردنظر را انتخاب کن:",
+            reply_markup=owner_root_keyboard(),
+        )
+
     @bot.command("panel")
     async def panel(message):
         if not manager.claim_message(platform, message):
@@ -177,7 +319,232 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
 
         uid = str(user.id)
         text = message.text.strip()
+        banned = await manager.db.record_platform_user(
+            platform, user.id, getattr(user, "username", ""), getattr(user, "first_name", "")
+        )
+        if banned and uid != owner_id:
+            return
         state = manager.get_state(platform, uid)
+
+        if uid == owner_id and owner_id:
+            if text == "↩️ بستن پنل":
+                manager.clear_state(platform, uid)
+                await _answer(message, "پنل مالک بسته شد.", reply_markup=main_keyboard())
+                return
+
+            if text == "👥 لیست کاربران":
+                await show_owner_users(message, platform, 0)
+                return
+            if text == "🌐 کاربران همه پیام‌رسان‌ها":
+                await show_owner_users(message, None, 0)
+                return
+            if text == "📊 آمار کاربران":
+                counts = await manager.db.platform_user_counts()
+                total = sum(counts.values())
+                await _answer(
+                    message,
+                    "📊 آمار کاربران\n\n"
+                    f"کل (مجموع شناسه‌ها در پیام‌رسان‌ها): {total}\n"
+                    f"بله: {counts.get('bale', 0)}\n"
+                    f"روبیکا: {counts.get('rubika', 0)}\n"
+                    f"سروش: {counts.get('splus', 0)}\n"
+                    f"تلگرام: {counts.get('telegram', 0)}",
+                    reply_markup=owner_root_keyboard(),
+                )
+                return
+            if text in {"🛡 بن کاربر", "♻️ آنبن کاربر", "✉️ پیام شخصی"}:
+                action = {"🛡 بن کاربر": "ban", "♻️ آنبن کاربر": "unban", "✉️ پیام شخصی": "dm"}[text]
+                manager.set_state(platform, uid, f"owner_{action}_platform")
+                prompt = "پیام‌رسان کاربر را انتخاب کن:" if action != "dm" else "پیام‌رسان مقصد را انتخاب کن:"
+                await _answer(message, prompt, reply_markup=platform_keyboard())
+                return
+            if text == "📢 پیام همگانی":
+                manager.set_state(platform, uid, "owner_broadcast_target")
+                await _answer(
+                    message,
+                    "مقصد ارسال همگانی را انتخاب کن:",
+                    reply_markup=owner_keyboard([
+                        ("همگانی به پیام‌رسان بله",),
+                        ("همگانی به روبیکا", "همگانی به سروش"),
+                        ("همگانی به تلگرام",),
+                        ("همگانی به همه پیام‌رسان‌ها",),
+                        ("انصراف",),
+                    ]),
+                )
+                return
+
+            if state and state.startswith("owner_users:"):
+                _, selected, raw_offset = state.split(":", 2)
+                offset = int(raw_offset)
+                selected_platform = None if selected == "all" else selected
+                if text == "صفحه بعد ➡️":
+                    await show_owner_users(message, selected_platform, offset + 8)
+                    return
+                if text == "⬅️ صفحه قبل":
+                    await show_owner_users(message, selected_platform, max(0, offset - 8))
+                    return
+                if text == "↩️ بازگشت به پنل مالک":
+                    manager.clear_state(platform, uid)
+                    await _answer(message, "پنل مالک", reply_markup=owner_root_keyboard())
+                    return
+                if text.startswith("👤 ") and " | " in text:
+                    label, target_id = text[3:].split(" | ", 1)
+                    target_platform = platform_from_label(label)
+                    if target_platform:
+                        await show_owner_user(message, target_platform, target_id.strip())
+                    return
+
+            if state and state.startswith("owner_user_detail:"):
+                _, target_platform, target_id = state.split(":", 2)
+                if text == "🚫 بن همین کاربر" or text == "♻️ آنبن همین کاربر":
+                    changed = await manager.db.set_platform_user_banned(
+                        target_platform, target_id, text == "🚫 بن همین کاربر"
+                    )
+                    await _answer(
+                        message,
+                        "وضعیت کاربر به‌روزرسانی شد." if changed else "کاربر پیدا نشد.",
+                        reply_markup=owner_root_keyboard(),
+                    )
+                    manager.clear_state(platform, uid)
+                    return
+                if text == "✉️ پیام به همین کاربر":
+                    manager.set_state(platform, uid, f"owner_dm_text:{target_platform}:{target_id}")
+                    await _answer(message, "متن پیام خصوصی را بفرست:", reply_markup=owner_keyboard([("انصراف",)]))
+                    return
+                if text == "↩️ بازگشت به فهرست":
+                    manager.clear_state(platform, uid)
+                    await show_owner_users(message, None, 0)
+                    return
+
+            if state in {"owner_ban_platform", "owner_unban_platform", "owner_dm_platform"}:
+                target_platform = platform_from_label(text)
+                if not target_platform:
+                    if text == "انصراف":
+                        manager.clear_state(platform, uid)
+                        await _answer(message, "عملیات لغو شد.", reply_markup=owner_root_keyboard())
+                    else:
+                        await _answer(message, "یکی از پیام‌رسان‌های فهرست را انتخاب کن.", reply_markup=platform_keyboard())
+                    return
+                action = state.split("_")[1]
+                manager.set_state(platform, uid, f"owner_{action}_id:{target_platform}")
+                await _answer(message, "شناسه عددی کاربر را بفرست:", reply_markup=owner_keyboard([("انصراف",)]))
+                return
+
+            if state and state.startswith("owner_ban_id:"):
+                target_platform = state.split(":", 1)[1]
+                if not text.isdigit():
+                    await _answer(message, "شناسه باید عددی باشد. دوباره بفرست یا انصراف را بزن.")
+                    return
+                changed = await manager.db.set_platform_user_banned(target_platform, text, True)
+                manager.clear_state(platform, uid)
+                await _answer(message, "کاربر بن شد." if changed else "این کاربر در آن پیام‌رسان ثبت نشده است.", reply_markup=owner_root_keyboard())
+                return
+
+            if state and state.startswith("owner_unban_id:"):
+                target_platform = state.split(":", 1)[1]
+                if not text.isdigit():
+                    await _answer(message, "شناسه باید عددی باشد. دوباره بفرست یا انصراف را بزن.")
+                    return
+                changed = await manager.db.set_platform_user_banned(target_platform, text, False)
+                manager.clear_state(platform, uid)
+                await _answer(message, "کاربر آنبن شد." if changed else "این کاربر در آن پیام‌رسان ثبت نشده است.", reply_markup=owner_root_keyboard())
+                return
+
+            if state and state.startswith("owner_dm_id:"):
+                target_platform = state.split(":", 1)[1]
+                if not text.isdigit():
+                    await _answer(message, "شناسه باید عددی باشد. دوباره بفرست یا انصراف را بزن.")
+                    return
+                target_user = await manager.db.get_platform_user(target_platform, text)
+                if not target_user:
+                    await _answer(message, "کاربر در فهرست این پیام‌رسان پیدا نشد.", reply_markup=owner_root_keyboard())
+                    manager.clear_state(platform, uid)
+                    return
+                manager.set_state(platform, uid, f"owner_dm_text:{target_platform}:{text}")
+                await _answer(message, "متن پیام خصوصی را بفرست:", reply_markup=owner_keyboard([("انصراف",)]))
+                return
+
+            if state and state.startswith("owner_dm_text:"):
+                _, target_platform, target_id = state.split(":", 2)
+                if text == "انصراف":
+                    manager.clear_state(platform, uid)
+                    await _answer(message, "ارسال لغو شد.", reply_markup=owner_root_keyboard())
+                    return
+                sender = manager.main_bots.get(target_platform)
+                target_user = await manager.db.get_platform_user(target_platform, target_id)
+                if not sender or not target_user:
+                    result = "ربات مادر این پیام‌رسان در حال حاضر متصل نیست یا کاربر پیدا نشد."
+                else:
+                    try:
+                        await sender.send_message(target_id, text)
+                        result = "پیام خصوصی ارسال شد."
+                    except Exception:
+                        logger.exception("Owner direct message failed on %s", target_platform)
+                        result = "ارسال پیام ناموفق بود؛ ممکن است کاربر ربات را مسدود کرده باشد."
+                manager.clear_state(platform, uid)
+                await _answer(message, result, reply_markup=owner_root_keyboard())
+                return
+
+            if state == "owner_broadcast_target":
+                mapping = {
+                    "همگانی به پیام‌رسان بله": "bale",
+                    "همگانی به روبیکا": "rubika",
+                    "همگانی به سروش": "splus",
+                    "همگانی به تلگرام": "telegram",
+                    "همگانی به همه پیام‌رسان‌ها": "all",
+                }
+                target = mapping.get(text)
+                if not target:
+                    if text == "انصراف":
+                        manager.clear_state(platform, uid)
+                        await _answer(message, "ارسال لغو شد.", reply_markup=owner_root_keyboard())
+                    else:
+                        await _answer(message, "مقصد را از دکمه‌ها انتخاب کن.")
+                    return
+                manager.set_state(platform, uid, f"owner_broadcast_text:{target}")
+                await _answer(message, "متن پیام همگانی را بفرست. قبل از ارسال، پیش‌نمایش و تأیید می‌گیری.", reply_markup=owner_keyboard([("انصراف",)]))
+                return
+
+            if state and state.startswith("owner_broadcast_text:"):
+                target = state.split(":", 1)[1]
+                if text == "انصراف":
+                    manager.clear_state(platform, uid)
+                    await _answer(message, "ارسال لغو شد.", reply_markup=owner_root_keyboard())
+                    return
+                manager.set_state(platform, uid + ":owner_broadcast_text", text)
+                manager.set_state(platform, uid, f"owner_broadcast_confirm:{target}")
+                target_label = "همه پیام‌رسان‌ها" if target == "all" else platform_label_for(target)
+                await _answer(
+                    message,
+                    f"پیش‌نمایش همگانی برای {target_label}:\n\n{text}\n\nبرای ارسال «تأیید ارسال» و برای لغو «انصراف» را بزن.",
+                    reply_markup=owner_keyboard([("تأیید ارسال", "انصراف")]),
+                )
+                return
+
+            if state and state.startswith("owner_broadcast_confirm:"):
+                target = state.split(":", 1)[1]
+                if text != "تأیید ارسال":
+                    manager.clear_state(platform, uid)
+                    manager.clear_state(platform, uid + ":owner_broadcast_text")
+                    await _answer(message, "ارسال لغو شد.", reply_markup=owner_root_keyboard())
+                    return
+                body = manager.get_state(platform, uid + ":owner_broadcast_text") or ""
+                manager.clear_state(platform, uid)
+                manager.clear_state(platform, uid + ":owner_broadcast_text")
+                await _answer(message, "ارسال همگانی شروع شد؛ نتیجه تا پایان محاسبه می‌شود...")
+                sent, failed, skipped = await send_owner_broadcast(target, body)
+                await _answer(
+                    message,
+                    f"✅ ارسال همگانی تمام شد.\nموفق: {sent}\nناموفق: {failed}\nپیام‌رسان‌های بدون اتصال: {skipped}",
+                    reply_markup=owner_root_keyboard(),
+                )
+                return
+
+            if text == "انصراف" and state and state.startswith("owner_"):
+                manager.clear_state(platform, uid)
+                manager.clear_state(platform, uid + ":owner_broadcast_text")
+                await _answer(message, "عملیات لغو شد.", reply_markup=owner_root_keyboard())
+                return
 
         if text.startswith("/"):
             return
