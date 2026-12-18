@@ -4,15 +4,23 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Secrets are supplied through environment variables (Railway Variables or local .env).
+# Secrets are supplied through Railway Variables or a local .env file.
+# Existing bot tokens are intentionally left untouched.
 BALE_BOT_TOKEN = os.getenv("BALE_BOT_TOKEN", "").strip()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 RUBIKA_BOT_TOKEN = os.getenv("RUBIKA_BOT_TOKEN", "").strip()
 SPLUS_BOT_TOKEN = os.getenv("SPLUS_BOT_TOKEN", "").strip()
 MAIN_BOT_TOKEN = os.getenv("MAIN_BOT_TOKEN", "").strip()
 
-# Preserve the current repository setting; replace with the real numeric owner ID if needed.
-OWNER_ID = int(os.getenv("OWNER_ID", "123456789"))
+# User IDs are different on each messenger. Fill unknown IDs after /p is used there.
+OWNER_IDS = {
+    "bale": os.getenv("BALE_OWNER_ID", "1967315238").strip(),
+    "splus": os.getenv("SPLUS_OWNER_ID", "").strip(),
+    "telegram": os.getenv("TELEGRAM_OWNER_ID", "").strip(),
+    "rubika": os.getenv("RUBIKA_OWNER_ID", "").strip(),
+}
+# Backward-compatible legacy setting.
+OWNER_ID = int(OWNER_IDS["bale"] or "1967315238")
 
 BALE = os.getenv("BALE", "true").strip().lower() in {"1", "true", "yes", "on"}
 TELEGRAM = os.getenv("TELEGRAM", "false").strip().lower() in {"1", "true", "yes", "on"}
@@ -58,8 +66,8 @@ def get_enabled_main_bots():
 
 def validate_config():
     missing = []
-    if not isinstance(OWNER_ID, int) or OWNER_ID <= 0:
-        missing.append("OWNER_ID environment variable (numeric owner ID)")
+    if not OWNER_IDS["bale"].isdigit() or int(OWNER_IDS["bale"]) <= 0:
+        missing.append("BALE_OWNER_ID must be a positive numeric ID")
     if not ENCRYPTION_KEY:
         missing.append("ENCRYPTION_KEY environment variable")
     enabled = get_enabled_main_bots()
