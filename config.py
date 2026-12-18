@@ -12,7 +12,7 @@ RUBIKA_BOT_TOKEN = os.getenv("RUBIKA_BOT_TOKEN", "").strip()
 SPLUS_BOT_TOKEN = os.getenv("SPLUS_BOT_TOKEN", "").strip()
 MAIN_BOT_TOKEN = os.getenv("MAIN_BOT_TOKEN", "").strip()
 # Set the actual value in Railway > dkrobot > Variables (keep credentials out of GitHub).
-DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+DATABASE_URL = os.getenv("DATABASE_URL", "DATABASE_URL=postgresql://postgres:phJuhaHKOzTCCmQioVFvCNSwIRXyBjne@postgres.railway.internal:5432/railway").strip()
 
 # User IDs are different on each messenger.
 OWNER_IDS = {
