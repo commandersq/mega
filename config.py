@@ -6,10 +6,10 @@ load_dotenv()
 
 # Main bot tokens are read from this private GitHub config.py file.
 # DATABASE_URL and non-token runtime settings are supplied through Railway Variables.
-BALE_BOT_TOKEN = "856112327:M-4YNGqGar42I6f90cl_ek3_qTdRVa-FIy8"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
+BALE_BOT_TOKEN = "2104152946:aBL61f3K4unGSFNmF8AoV9YdpSMSwlaO0V4"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
 TELEGRAM_BOT_TOKEN = "9111752301:AAFEUC-cTTyqPSjKAJPVUCjjfQFQYx5tRgw"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
-RUBIKA_BOT_TOKEN = "DCGFHD0CPCZTWJCHSKEPICVXYTONCFLLFZNBFLZRCQVHNYGCYJTCEQQXKFSGWSZB"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
-SPLUS_BOT_TOKEN = "71746589:2gEngabQLAk7ohkZSULlTlQfYtEoecjLUI4"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
+RUBIKA_BOT_TOKEN = "DCHBIA0VDVWGLOKGZEHOHTIRICHSQELAOCRXNSTGUWWKILSXVQGHXJWMPGQYYMRU"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
+SPLUS_BOT_TOKEN = "71757659:3LJXIH8MlSLiswetGyZ4Rkw7EpVMBhuSbEU"  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
 MAIN_BOT_TOKEN = ""  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
 # Set the actual value in Railway > dkrobot > Variables (keep credentials out of GitHub).
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
