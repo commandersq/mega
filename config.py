@@ -6,11 +6,11 @@ load_dotenv()
 
 # Secrets are supplied through Railway Variables or a local .env file.
 # Never commit real tokens or database credentials to GitHub.
-BALE_BOT_TOKEN = os.getenv("BALE_BOT_TOKEN", "").strip()
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-RUBIKA_BOT_TOKEN = os.getenv("RUBIKA_BOT_TOKEN", "").strip()
-SPLUS_BOT_TOKEN = os.getenv("SPLUS_BOT_TOKEN", "").strip()
-MAIN_BOT_TOKEN = os.getenv("MAIN_BOT_TOKEN", "").strip()
+BALE_BOT_TOKEN = ""  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
+TELEGRAM_BOT_TOKEN = ""  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
+RUBIKA_BOT_TOKEN = ""  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
+SPLUS_BOT_TOKEN = ""  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
+MAIN_BOT_TOKEN = ""  # مقدار توکن را پس از خصوصی‌کردن ریپو اینجا قرار بده
 # Set the actual value in Railway > dkrobot > Variables (keep credentials out of GitHub).
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
