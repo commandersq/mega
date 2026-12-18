@@ -511,6 +511,26 @@ def register_world_handlers(bot, pool, world, settings):
         except AllianceError as exc:
             await safe_answer(message, f"❌ {exc}")
 
+    @bot.command("alliance-expand-members")
+    async def alliance_expand_members(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            await safe_answer(message, await alliances.expand_members(pid, country, int(parts[1])))
+        except (AllianceError, ValueError, IndexError, TypeError) as exc:
+            await safe_answer(message, f"❌ {exc}")
+
+    @bot.command("alliance-expand-treasury")
+    async def alliance_expand_treasury(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            await safe_answer(message, await alliances.expand_treasury(pid, country, float(parts[1])))
+        except (AllianceError, ValueError, IndexError, TypeError) as exc:
+            await safe_answer(message, f"❌ {exc}")
+
     @bot.command("alliance-dissolve")
     async def alliance_dissolve(message):
         pid = await get_pid(message)

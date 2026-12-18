@@ -200,6 +200,44 @@ class AllianceService:
             await self._txlog(tx,m["alliance_id"],"rename",RENAME_COST,pid,country,"تغییر نام")
         return f"✅ نام اتحاد به «{name}» تغییر کرد."
 
+    async def expand_members(self,pid,country,new_limit):
+        m=await self.member_of(country)
+        if not m or m["role"]!="founder" or int(m["player_id"])!=int(pid):
+            raise AllianceError("فقط بنیان‌گذار.")
+        new_limit=max(MIN_MEMBERS,min(MAX_MEMBERS,int(new_limit)))
+        old=int(m["max_members"])
+        if new_limit<=old:
+            raise AllianceError("ظرفیت جدید باید بیشتر از ظرفیت فعلی باشد.")
+        cost=(new_limit-old)*COST_PER_EXTRA_MEMBER
+        async with self.db.transaction() as tx:
+            eco=await tx.fetchrow("SELECT treasury FROM country_economy WHERE country_code=$1 FOR UPDATE",(country,))
+            if float(eco["treasury"])<cost:
+                raise AllianceError(f"خزانه کشور کافی نیست؛ هزینه {cost:,} است.")
+            await tx.execute("UPDATE country_economy SET treasury=treasury-$1 WHERE country_code=$2",(cost,country))
+            await tx.execute("UPDATE countries SET treasury=treasury-$1 WHERE country_code=$2",(cost,country))
+            await tx.execute("UPDATE ww_alliances SET max_members=$1 WHERE id=$2",(new_limit,m["alliance_id"]))
+            await self._txlog(tx,m["alliance_id"],"expand_members",cost,pid,country,f"ظرفیت {old} به {new_limit}")
+        return f"✅ ظرفیت اتحاد به {new_limit} عضو افزایش یافت؛ هزینه: {cost:,}"
+
+    async def expand_treasury(self,pid,country,new_cap):
+        m=await self.member_of(country)
+        if not m or m["role"]!="founder" or int(m["player_id"])!=int(pid):
+            raise AllianceError("فقط بنیان‌گذار.")
+        new_cap=max(MIN_TREASURY_CAP,min(MAX_TREASURY_CAP,float(new_cap)))
+        old=float(m["treasury_cap"])
+        if new_cap<=old:
+            raise AllianceError("سقف جدید باید از سقف فعلی بیشتر باشد.")
+        cost=int(((new_cap-old)/100_000_000.0)*COST_PER_100M_TREASURY)
+        async with self.db.transaction() as tx:
+            eco=await tx.fetchrow("SELECT treasury FROM country_economy WHERE country_code=$1 FOR UPDATE",(country,))
+            if float(eco["treasury"])<cost:
+                raise AllianceError(f"خزانه کشور کافی نیست؛ هزینه {cost:,} است.")
+            await tx.execute("UPDATE country_economy SET treasury=treasury-$1 WHERE country_code=$2",(cost,country))
+            await tx.execute("UPDATE countries SET treasury=treasury-$1 WHERE country_code=$2",(cost,country))
+            await tx.execute("UPDATE ww_alliances SET treasury_cap=$1 WHERE id=$2",(new_cap,m["alliance_id"]))
+            await self._txlog(tx,m["alliance_id"],"expand_treasury",cost,pid,country,f"سقف {old:.0f} به {new_cap:.0f}")
+        return f"✅ سقف خزانه اتحاد به {new_cap:,.0f} افزایش یافت؛ هزینه: {cost:,}"
+
     async def dissolve(self,pid,country):
         m=await self.member_of(country)
         if not m or m["role"]!="founder" or int(m["player_id"])!=int(pid): raise AllianceError("فقط بنیان‌گذار.")

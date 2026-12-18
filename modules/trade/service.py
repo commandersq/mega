@@ -107,13 +107,23 @@ class TradeService:
                 "UPDATE trade_offers SET status='accepted', resolved_at=$1 WHERE id=$2 AND status='pending'",
                 (now, offer_id),
             )
+            buyer_balance = float(buyer["treasury"]) - price
+            seller_balance = float(seller["treasury"]) + price
             await tx.execute(
                 "UPDATE country_economy SET treasury=$1 WHERE country_code=$2",
-                (float(buyer["treasury"]) - price, country),
+                (buyer_balance, country),
+            )
+            await tx.execute(
+                "UPDATE countries SET treasury=$1 WHERE country_code=$2",
+                (buyer_balance, country),
             )
             await tx.execute(
                 "UPDATE country_economy SET treasury=$1 WHERE country_code=$2",
-                (float(seller["treasury"]) + price, off["from_country"]),
+                (seller_balance, off["from_country"]),
+            )
+            await tx.execute(
+                "UPDATE countries SET treasury=$1 WHERE country_code=$2",
+                (seller_balance, off["from_country"]),
             )
             inv = await tx.fetchrow(
                 "SELECT quantity FROM inventory_items WHERE country_code=$1 AND item_code=$2",
