@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -10,6 +11,7 @@ from database.interface import Database
 from engine.world_engine import WorldEngine
 from engine.economy_engine import EconomyEngine
 from modules.countries.management import CountryManagement
+from modules.trade.service import TradeService, TradeError
 from bot.keyboards.main_menu import main_menu_text, countries_page_text, management_help
 from bot.handlers.start import WELCOME
 
@@ -19,6 +21,7 @@ MIGRATIONS = (
     "001_initial.sql",
     "002_player_briefing.sql",
     "003_country_management.sql",
+    "004_safe_trade.sql",
 )
 SEED_PATH = ROOT / "data" / "countries" / "seed_2020.json"
 
@@ -47,8 +50,36 @@ class PgDatabase(Database):
     async def health_check(self):
         return await self.fetchval("SELECT 1") == 1
 
+    @asynccontextmanager
+    async def transaction(self):
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                yield PgTransaction(conn)
+
     async def migrate(self):
         raise RuntimeError("Use the allow-listed safe migration runner.")
+
+
+class PgTransaction:
+    def __init__(self, conn):
+        self.conn = conn
+
+    async def execute(self, sql, args=()):
+        return await self.conn.execute(sql, *args)
+
+    async def fetch(self, sql, args=()):
+        rows = await self.conn.fetch(sql, *args)
+        return [dict(row) for row in rows]
+
+    async def fetchrow(self, sql, args=()):
+        row = await self.conn.fetchrow(sql, *args)
+        return dict(row) if row else None
+
+    async def fetchval(self, sql, args=()):
+        return await self.conn.fetchval(sql, *args)
+
+    async def health_check(self):
+        return await self.fetchval("SELECT 1") == 1
 
 
 async def _migrate_safe(pool):
@@ -155,7 +186,8 @@ async def bootstrap_world(pool):
                 UNIQUE(platform, external_id)
             )
         """)
-    return {"db": db, "world": world, "economy": economy, "management": management}
+    trade = TradeService(db)
+    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade}
 
 
 async def _identity(pool, platform, message, *, count_start=False):
@@ -231,6 +263,7 @@ async def _claim(pool, db, player_id, code):
 def register_world_handlers(bot, pool, world, settings):
     db = world["db"]
     management = world["management"]
+    trade = world["trade"]
 
     async def get_pid(message):
         return (await _identity(pool, settings["platform"], message))[0]
@@ -323,6 +356,32 @@ def register_world_handlers(bot, pool, world, settings):
             lines.append("")
         await message.answer("\n".join(lines)[:3500])
 
+    @bot.command("trade")
+    async def trade_menu(message):
+        pid = await get_pid(message)
+        code = await _player_country(db, pid)
+        if not code:
+            await message.answer("ابتدا کشور انتخاب کن.")
+            return
+        offers = await trade.list_for(code)
+        if not offers:
+            await message.answer(
+                "🤝 بازار تجارت کشورها\n\n"
+                "هنوز پیشنهادی برای کشور شما ثبت نشده است.\n"
+                "منابع قابل معامله: res_oil، res_gas، res_water، res_power، res_uranium (صلح‌آمیز)، res_minerals\n"
+                "ثبت پیشنهاد: تجارت پیشنهاد CODE RESOURCE QUANTITY PRICE"
+            )
+            return
+        lines = ["🤝 پیشنهادهای تجارت", ""]
+        for offer in offers[:15]:
+            lines.append(
+                f"#{offer['id']} | {offer['from_country']} → {offer['to_country']} | "
+                f"{offer['resource_code']} × {offer['quantity']} | {offer['total_price']:,.0f} | {offer['status']}"
+            )
+        lines.append("")
+        lines.append("پذیرش: پذیرش تجارت ID | رد: رد تجارت ID")
+        await message.answer("\n".join(lines)[:3500])
+
     @bot.command("status")
     async def status(message):
         count = await db.fetchval("SELECT COUNT(*) FROM players WHERE is_active=1")
@@ -406,6 +465,43 @@ def register_world_handlers(bot, pool, world, settings):
                 return
             parts = text.split(maxsplit=1)
             await message.answer(await management.dismiss_minister(code, parts[1], pid))
+        elif low.startswith("تجارت پیشنهاد "):
+            pid = await get_pid(message)
+            own = await _player_country(db, pid)
+            parts = text.split()
+            if not own:
+                await message.answer("ابتدا کشور انتخاب کن.")
+                return
+            if len(parts) != 6:
+                await message.answer("نمونه: تجارت پیشنهاد DE res_oil 100 5000")
+                return
+            try:
+                result = await trade.create_offer(own, parts[2].upper(), parts[3], float(parts[4]), float(parts[5]), pid)
+                await message.answer(result)
+            except (ValueError, TradeError) as exc:
+                await message.answer(f"❌ {exc}")
+        elif low.startswith("پذیرش تجارت "):
+            pid = await get_pid(message)
+            own = await _player_country(db, pid)
+            if not own:
+                await message.answer("ابتدا کشور انتخاب کن.")
+                return
+            try:
+                offer_id = int(text.split()[-1])
+                await message.answer(await trade.accept(offer_id, own, pid))
+            except (ValueError, TradeError, TypeError) as exc:
+                await message.answer(f"❌ {exc}")
+        elif low.startswith("رد تجارت "):
+            pid = await get_pid(message)
+            own = await _player_country(db, pid)
+            if not own:
+                await message.answer("ابتدا کشور انتخاب کن.")
+                return
+            try:
+                offer_id = int(text.split()[-1])
+                await message.answer(await trade.reject(offer_id, own))
+            except (ValueError, TradeError, TypeError) as exc:
+                await message.answer(f"❌ {exc}")
         elif low in ("تیک اقتصادی", "بودجه"):
             pid = await get_pid(message)
             code = await _player_country(db, pid)
