@@ -392,7 +392,7 @@ def register_main_handlers(bot: Bot, manager, state_key: str):
                     await _answer(message, "پنل مالک", reply_markup=owner_root_keyboard())
                     return
                 if text.startswith("👤 ") and " | " in text:
-                    label, target_id = text[3:].split(" | ", 1)
+                    label, target_id = text[len("👤 "):].split(" | ", 1)
                     target_platform = platform_from_label(label)
                     if target_platform:
                         await show_owner_user(message, target_platform, target_id.strip())
