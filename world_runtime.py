@@ -16,6 +16,7 @@ from modules.countries.management import CountryManagement
 from modules.trade.service import TradeService, TradeError
 from modules.news.service import NewsService
 from modules.diplomacy.alliances import AllianceService, AllianceError
+from modules.diplomacy.peace import PeaceService, PeaceError
 from modules.markets.service import MarketService, MarketError, CATEGORY_FA, LIMITED_CATEGORIES
 from bot.keyboards.main_menu import main_menu_text, countries_page_text, management_help
 from bot.handlers.start import WELCOME
@@ -29,6 +30,7 @@ MIGRATIONS = (
     "004_safe_trade.sql",
     "005_safe_market.sql",
     "006_safe_alliances.sql",
+    "007_peace_diplomacy.sql",
 )
 SEED_PATH = ROOT / "data" / "countries" / "seed_2020.json"
 
@@ -197,10 +199,11 @@ async def bootstrap_world(pool):
     market = MarketService(db, world)
     news_service = NewsService(db, world)
     alliances = AllianceService(db)
+    peace = PeaceService(db)
     await market.ensure_seed()
     ai = AIEngine(db, world, management)
     ticker = WorldTicker(db, world, ai, market=market, interval_seconds=300)
-    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market, "news": news_service, "alliances": alliances, "ticker": ticker}
+    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market, "news": news_service, "alliances": alliances, "peace": peace, "ticker": ticker}
 
 
 async def _identity(pool, platform, message, *, count_start=False):
@@ -292,6 +295,7 @@ def register_world_handlers(bot, pool, world, settings):
     market = world["market"]
     news_service = world["news"]
     alliances = world["alliances"]
+    peace = world["peace"]
 
     async def get_pid(message):
         return (await _identity(pool, settings["platform"], message))[0]
@@ -544,6 +548,79 @@ def register_world_handlers(bot, pool, world, settings):
         except AllianceError as exc:
             await safe_answer(message, f"❌ {exc}")
 
+    @bot.command("peace")
+    async def peace_menu(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        if not country:
+            await safe_answer(message, "ابتدا کشور انتخاب کن.")
+            return
+        pending = await peace.pending_for(country)
+        treaties = await peace.list_treaties(country)
+        lines = ["🕊 دیپلماسی و پیمان‌های صلح", ""]
+        lines.append("پیشنهادهای دریافتی:")
+        if pending:
+            for item in pending[:10]:
+                lines.append(f"• #{item['id']} از {item['from_country']} — {item['terms']}")
+        else:
+            lines.append("• پیشنهادی وجود ندارد.")
+        lines.extend(["", "پیمان‌های فعال:"])
+        if treaties:
+            for item in treaties[:10]:
+                other = item["country_b"] if item["country_a"] == country else item["country_a"]
+                lines.append(f"• {other} — {item['terms']}")
+        else:
+            lines.append("• پیمان فعالی وجود ندارد.")
+        lines.extend(["", "پیشنهاد: /peace-propose CODE TERMS", "پذیرش: /peace-accept ID", "رد: /peace-reject ID", "پایان پیمان: /peace-break CODE"])
+        await safe_answer(message, "\n".join(lines)[:3500])
+
+    @bot.command("peace-propose")
+    async def peace_propose(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split(maxsplit=2)
+        if not country:
+            await safe_answer(message, "ابتدا کشور انتخاب کن.")
+            return
+        if len(parts) < 2:
+            await safe_answer(message, "نمونه: /peace-propose DE پیمان صلح و همکاری")
+            return
+        try:
+            terms = parts[2] if len(parts) > 2 else "پیمان صلح و همکاری"
+            await safe_answer(message, await peace.propose(pid, country, parts[1], terms))
+        except PeaceError as exc:
+            await safe_answer(message, f"❌ {exc}")
+
+    @bot.command("peace-accept")
+    async def peace_accept(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            await safe_answer(message, await peace.accept(pid, country, int(parts[1])))
+        except (PeaceError, ValueError, IndexError, TypeError) as exc:
+            await safe_answer(message, f"❌ {exc}")
+
+    @bot.command("peace-reject")
+    async def peace_reject(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            await safe_answer(message, await peace.reject(pid, country, int(parts[1])))
+        except (PeaceError, ValueError, IndexError, TypeError) as exc:
+            await safe_answer(message, f"❌ {exc}")
+
+    @bot.command("peace-break")
+    async def peace_break(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            await safe_answer(message, await peace.break_treaty(pid, country, parts[1]))
+        except (PeaceError, ValueError, IndexError, TypeError) as exc:
+            await safe_answer(message, f"❌ {exc}")
+
     @bot.command("report")
     async def report(message):
         pid = await get_pid(message)
@@ -689,6 +766,16 @@ def register_world_handlers(bot, pool, world, settings):
             await report(message)
         elif low in ("روابط خارجی", "اتحادها"):
             await show_alliances(message)
+        elif low in ("صلح", "دیپلماسی"):
+            await peace_menu(message)
+        elif low.startswith("پیشنهاد صلح "):
+            pid = await get_pid(message)
+            country = await _player_country(db, pid)
+            parts = text.split(maxsplit=2)
+            try:
+                await safe_answer(message, await peace.propose(pid, country, parts[2].split()[0], " ".join(parts[2].split()[1:]) or "پیمان صلح و همکاری"))
+            except (PeaceError, IndexError, TypeError) as exc:
+                await safe_answer(message, f"❌ {exc}")
         elif low in ("اتحاد من", "اتحاد"):
             await show_my_alliance(message)
         elif low.startswith("اتحاد ایجاد "):
