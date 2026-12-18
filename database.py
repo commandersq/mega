@@ -27,7 +27,7 @@ class BotRecord(Base):
     encrypted_token: Mapped[str] = mapped_column(Text)
     token_fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    is_admin_banned: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
+    is_admin_banned: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
@@ -291,6 +291,8 @@ class Database:
                 count = await session.scalar(
                     select(func.count()).select_from(BotWarning).where(BotWarning.bot_id == int(bot_id))
                 )
+                if int(count or 0) >= 3:
+                    return None, 3, True
                 number = int(count or 0) + 1
                 warning = BotWarning(
                     bot_id=int(bot_id), warning_number=number,
