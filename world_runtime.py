@@ -13,6 +13,7 @@ from engine.economy_engine import EconomyEngine
 from modules.countries.management import CountryManagement
 from modules.trade.service import TradeService, TradeError
 from modules.news.service import NewsService
+from modules.diplomacy.alliances import AllianceService, AllianceError
 from modules.markets.service import MarketService, MarketError, CATEGORY_FA, LIMITED_CATEGORIES
 from bot.keyboards.main_menu import main_menu_text, countries_page_text, management_help
 from bot.handlers.start import WELCOME
@@ -25,6 +26,7 @@ MIGRATIONS = (
     "003_country_management.sql",
     "004_safe_trade.sql",
     "005_safe_market.sql",
+    "006_safe_alliances.sql",
 )
 SEED_PATH = ROOT / "data" / "countries" / "seed_2020.json"
 
@@ -192,8 +194,9 @@ async def bootstrap_world(pool):
     trade = TradeService(db)
     market = MarketService(db, world)
     news_service = NewsService(db, world)
+    alliances = AllianceService(db)
     await market.ensure_seed()
-    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market, "news": news_service}
+    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market, "news": news_service, "alliances": alliances}
 
 
 async def _identity(pool, platform, message, *, count_start=False):
@@ -272,6 +275,7 @@ def register_world_handlers(bot, pool, world, settings):
     trade = world["trade"]
     market = world["market"]
     news_service = world["news"]
+    alliances = world["alliances"]
 
     async def get_pid(message):
         return (await _identity(pool, settings["platform"], message))[0]
@@ -354,6 +358,155 @@ def register_world_handlers(bot, pool, world, settings):
     @bot.command("management")
     async def management_help_command(message):
         await message.answer(management_help())
+
+    async def show_alliances(message):
+        rows = await alliances.list_active()
+        if not rows:
+            await message.answer("🤝 اتحادهای جهان\n\nهنوز اتحادی ساخته نشده است.\nساخت اتحاد: /alliance-create NAME")
+            return
+        lines = ["🤝 اتحادهای فعال جهان", ""]
+        for row in rows[:20]:
+            lines.append(f"#{row['id']} | {row['name']} | اعضا: {row['member_count']}/{row['max_members']} | خزانه: {float(row['treasury']):,.0f}")
+        lines.extend(["", "برای مشاهده اتحاد خود: /alliance"])
+        await message.answer("\n".join(lines)[:3500])
+
+    async def show_my_alliance(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        if not country:
+            await message.answer("ابتدا کشور انتخاب کن.")
+            return
+        member = await alliances.member_of(country)
+        if not member:
+            await message.answer("کشور شما عضو اتحادی نیست.\n/alliances برای مشاهده اتحادها")
+            return
+        members = await alliances.members(member["alliance_id"])
+        lines = [
+            f"🤝 اتحاد «{member['name']}»",
+            f"شناسه: #{member['alliance_id']}",
+            f"نقش شما: {member['role']}",
+            f"خزانه اتحاد: {float(member['treasury']):,.0f} / {float(member['treasury_cap']):,.0f}",
+            "",
+            "اعضا:",
+        ]
+        for item in members:
+            lines.append(f"• {item.get('flag') or ''} {item.get('name_fa') or item['country_code']} ({item['country_code']}) — {item['role']}")
+        lines.extend(["", "واریز: /alliance-deposit AMOUNT", "برداشت بنیان‌گذار: /alliance-withdraw AMOUNT", "تقسیم خزانه: /alliance-split"])
+        await message.answer("\n".join(lines)[:3500])
+
+    @bot.command("alliances")
+    async def alliances_list(message):
+        await show_alliances(message)
+
+    @bot.command("alliance")
+    async def alliance_info(message):
+        await show_my_alliance(message)
+
+    @bot.command("alliance-create")
+    async def alliance_create(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        name = (getattr(message, "text", "") or "").split(maxsplit=1)
+        if not country:
+            await message.answer("ابتدا کشور انتخاب کن.")
+            return
+        if len(name) < 2:
+            await message.answer("نمونه: /alliance-create اتحاد پارس")
+            return
+        try:
+            await message.answer(await alliances.create(pid, country, name[1]))
+        except AllianceError as exc:
+            await message.answer(f"❌ {exc}")
+
+    @bot.command("alliance-join")
+    async def alliance_join(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split()
+        if not country:
+            await message.answer("ابتدا کشور انتخاب کن.")
+            return
+        try:
+            await message.answer(await alliances.join(pid, country, int(parts[1])))
+        except (AllianceError, ValueError, IndexError) as exc:
+            await message.answer(f"❌ {exc}")
+
+    @bot.command("alliance-leave")
+    async def alliance_leave(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        try:
+            await message.answer(await alliances.leave(pid, country))
+        except AllianceError as exc:
+            await message.answer(f"❌ {exc}")
+
+    @bot.command("alliance-deposit")
+    async def alliance_deposit(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            await message.answer(await alliances.deposit(pid, country, float(parts[1])))
+        except (AllianceError, ValueError, IndexError, TypeError) as exc:
+            await message.answer(f"❌ {exc}")
+
+    @bot.command("alliance-withdraw")
+    async def alliance_withdraw(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            await message.answer(await alliances.withdraw(pid, country, float(parts[1])))
+        except (AllianceError, ValueError, IndexError, TypeError) as exc:
+            await message.answer(f"❌ {exc}")
+
+    @bot.command("alliance-pay")
+    async def alliance_pay(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            await message.answer(await alliances.pay_member(pid, country, parts[1].upper(), float(parts[2])))
+        except (AllianceError, ValueError, IndexError, TypeError) as exc:
+            await message.answer(f"❌ {exc}")
+
+    @bot.command("alliance-kick")
+    async def alliance_kick(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            await message.answer(await alliances.kick(pid, country, parts[1].upper()))
+        except (AllianceError, ValueError, IndexError, TypeError) as exc:
+            await message.answer(f"❌ {exc}")
+
+    @bot.command("alliance-rename")
+    async def alliance_rename(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split(maxsplit=1)
+        try:
+            await message.answer(await alliances.rename(pid, country, parts[1]))
+        except (AllianceError, ValueError, IndexError, TypeError) as exc:
+            await message.answer(f"❌ {exc}")
+
+    @bot.command("alliance-split")
+    async def alliance_split(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        try:
+            await message.answer(await alliances.equal_split(pid, country))
+        except AllianceError as exc:
+            await message.answer(f"❌ {exc}")
+
+    @bot.command("alliance-dissolve")
+    async def alliance_dissolve(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        try:
+            await message.answer(await alliances.dissolve(pid, country))
+        except AllianceError as exc:
+            await message.answer(f"❌ {exc}")
 
     @bot.command("report")
     async def report(message):
@@ -498,6 +651,31 @@ def register_world_handlers(bot, pool, world, settings):
             await news(message)
         elif low in ("گزارش کشور", "گزارش اولیه"):
             await report(message)
+        elif low in ("روابط خارجی", "اتحادها"):
+            await show_alliances(message)
+        elif low in ("اتحاد من", "اتحاد"):
+            await show_my_alliance(message)
+        elif low.startswith("اتحاد ایجاد "):
+            pid = await get_pid(message)
+            country = await _player_country(db, pid)
+            try:
+                await message.answer(await alliances.create(pid, country, text.split(maxsplit=2)[2]))
+            except (AllianceError, IndexError, TypeError) as exc:
+                await message.answer(f"❌ {exc}")
+        elif low.startswith("پیوستن اتحاد "):
+            pid = await get_pid(message)
+            country = await _player_country(db, pid)
+            try:
+                await message.answer(await alliances.join(pid, country, int(text.split()[-1])))
+            except (AllianceError, ValueError, TypeError) as exc:
+                await message.answer(f"❌ {exc}")
+        elif low == "خروج از اتحاد":
+            pid = await get_pid(message)
+            country = await _player_country(db, pid)
+            try:
+                await message.answer(await alliances.leave(pid, country))
+            except AllianceError as exc:
+                await message.answer(f"❌ {exc}")
         elif low.startswith("کشورها صفحه "):
             try:
                 await show_countries(message, max(0, int(text.split()[-1]) - 1))
