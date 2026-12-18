@@ -32,6 +32,7 @@ async def async_main():
     bots = []
     try:
         world = await bootstrap_world(pool)
+        world["ticker"].start()
         for platform, settings in settings_by_platform.items():
             bot = Bot(settings["token"], platform=platform)
             register_world_handlers(bot, pool, world, settings)
@@ -41,6 +42,11 @@ async def async_main():
             raise RuntimeError("WORLD WAR requires all four platform tokens.")
         await asyncio.gather(*(bot.run_async() for _, bot in bots))
     finally:
+        if "world" in locals():
+            try:
+                await world["ticker"].stop()
+            except Exception:
+                log.exception("world ticker shutdown failed")
         await pool.close()
 
 

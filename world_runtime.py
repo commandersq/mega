@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from database.interface import Database
 from engine.world_engine import WorldEngine
 from engine.economy_engine import EconomyEngine
+from engine.ai_engine import AIEngine
+from engine.world_ticker import WorldTicker
 from modules.countries.management import CountryManagement
 from modules.trade.service import TradeService, TradeError
 from modules.news.service import NewsService
@@ -196,7 +198,9 @@ async def bootstrap_world(pool):
     news_service = NewsService(db, world)
     alliances = AllianceService(db)
     await market.ensure_seed()
-    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market, "news": news_service, "alliances": alliances}
+    ai = AIEngine(db, world, management)
+    ticker = WorldTicker(db, world, ai, market=market, interval_seconds=300)
+    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market, "news": news_service, "alliances": alliances, "ticker": ticker}
 
 
 async def _identity(pool, platform, message, *, count_start=False):
