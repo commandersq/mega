@@ -282,7 +282,19 @@ async def _claim(pool, db, player_id, code):
 def register_world_handlers(bot, pool, world, settings):
     async def safe_answer(message, body):
         try:
-            await message.answer(body)
+            if settings["platform"] == "rubika":
+                chat = getattr(message, "chat", None)
+                chat_id = getattr(chat, "id", None) if chat is not None else None
+                if chat_id is None:
+                    chat_id = getattr(message, "chat_id", None)
+                if chat_id is None:
+                    raw_chat = getattr(message, "_chat", None)
+                    chat_id = raw_chat() if callable(raw_chat) else raw_chat
+                if chat_id is None:
+                    raise ValueError("Rubika message has no chat id")
+                await bot.send_message(str(chat_id), str(body))
+            else:
+                await message.answer(body)
             return True
         except Exception as exc:
             log.warning(
