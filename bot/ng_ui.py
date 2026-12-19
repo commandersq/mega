@@ -399,30 +399,54 @@ async def create_bot(token: str):
 
 
 def _uid(obj):
-    """Resolve numeric user id from message or callback query (python-bale-bot)."""
+    """Resolve numeric user id from message or callback (Bale/Peyk/Telegram/Rubika)."""
     if obj is None:
         return None
-    # CallbackQuery: from_user / user
-    for attr in ("from_user", "user", "author", "from_", "sender"):
+    for attr in ("from_user", "user", "author", "from_", "sender", "from_user_id"):
         u = getattr(obj, attr, None)
         if u is None:
             continue
+        if isinstance(u, (int, float, str)) and str(u).lstrip("-").isdigit():
+            try:
+                return int(u)
+            except Exception:
+                pass
         if isinstance(u, dict):
-            raw = u.get("user_id") or u.get("id")
+            raw = u.get("user_id") or u.get("id") or u.get("peer_id")
         else:
-            raw = getattr(u, "user_id", None) or getattr(u, "id", None)
+            raw = (
+                getattr(u, "user_id", None)
+                or getattr(u, "id", None)
+                or getattr(u, "peer_id", None)
+            )
         try:
             if raw is not None:
                 return int(raw)
         except Exception:
             pass
-    for attr in ("user_id", "from_id", "sender_id"):
+    for attr in ("user_id", "from_id", "sender_id", "peer_id", "chat_id"):
         raw = getattr(obj, attr, None)
-        if raw is not None and not hasattr(raw, "id"):
+        if raw is None:
+            continue
+        if hasattr(raw, "id"):
             try:
-                return int(raw)
+                return int(getattr(raw, "id"))
             except Exception:
                 pass
+        try:
+            return int(raw)
+        except Exception:
+            pass
+    # Telegram private: chat.id often equals user id
+    chat = getattr(obj, "chat", None)
+    if chat is not None:
+        try:
+            ctype = getattr(chat, "type", None) or (chat.get("type") if isinstance(chat, dict) else None)
+            cid = getattr(chat, "id", None) if not isinstance(chat, dict) else chat.get("id")
+            if cid is not None and str(ctype) in ("private", "Private", "PRIVATE", "user", None, ""):
+                return int(cid)
+        except Exception:
+            pass
     return None
 
 
@@ -465,23 +489,39 @@ def _names(m):
     return un, dn
 
 
-async def reply(msg, text, kb=None):
-    """Reply compatible with Bale (components=) and Peyk (reply_markup=)."""
+async def reply(msg, text, kb=None, bot=None):
+    """Reply compatible with Bale/Peyk/Telegram/Rubika."""
     body = str(text)[:3500]
     markup = markup_to_peyk(kb) if kb is not None else None
-    bot = getattr(msg, "bot", None)
-    chat = getattr(msg, "chat", None)
-    chat_id = getattr(chat, "id", None) if chat is not None else getattr(msg, "chat_id", None)
+    bot = bot or getattr(msg, "bot", None)
+    chat_id = _extract_chat_id(msg)
 
-    # 1) Prefer bot.send_message with reply_markup (most reliable on Peyk)
+    # 1) bot.send_message — try int and str chat ids (Rubika needs str often)
     if bot is not None and chat_id is not None and hasattr(bot, "send_message"):
+        candidates = []
+        for c in (chat_id, str(chat_id)):
+            if c not in candidates:
+                candidates.append(c)
         try:
-            await bot.send_message(chat_id, body, reply_markup=markup)
-            return
+            if str(chat_id).lstrip("-").isdigit():
+                candidates.insert(0, int(chat_id))
         except Exception:
-            log.debug("send_message reply_markup failed", exc_info=True)
+            pass
+        for cid in candidates:
+            try:
+                await bot.send_message(cid, body, reply_markup=markup)
+                return
+            except TypeError:
+                try:
+                    await bot.send_message(cid, body)
+                    return
+                except Exception:
+                    continue
+            except Exception:
+                log.debug("send_message fail cid=%r", cid, exc_info=True)
+                continue
 
-    # 2) Message.answer / reply with reply_markup
+    # 2) Message.answer / reply
     for name in ("answer", "reply"):
         fn = getattr(msg, name, None)
         if not callable(fn):
@@ -494,21 +534,20 @@ async def reply(msg, text, kb=None):
                 await fn(body, components=kb)
                 return
             except Exception:
-                log.debug("%s components failed", name, exc_info=True)
+                pass
         except Exception:
-            log.debug("%s reply_markup failed", name, exc_info=True)
+            pass
 
-    # 3) Last resort: text only
+    # 3) text only
     for name in ("answer", "reply"):
         fn = getattr(msg, name, None)
         if callable(fn):
             try:
                 await fn(body)
-                log.warning("sent text without keyboard")
                 return
             except Exception:
                 pass
-    log.error("reply failed completely")
+    log.error("reply failed completely chat_id=%r bot=%s", chat_id, bool(bot))
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -519,12 +558,25 @@ _ALLY_CREATE_LOCK: set[int] = set()
 def _extract_chat_id(target_msg):
     if target_msg is None:
         return None
-    chat = getattr(target_msg, "chat", None)
-    if chat is not None:
-        cid = getattr(chat, "id", None) or getattr(chat, "chat_id", None)
+    for attr in ("chat", "message", "chat_obj"):
+        chat = getattr(target_msg, attr, None)
+        if chat is None:
+            continue
+        if isinstance(chat, dict):
+            cid = chat.get("id") or chat.get("chat_id")
+        else:
+            cid = getattr(chat, "id", None) or getattr(chat, "chat_id", None)
         if cid is not None:
             return cid
-    return getattr(target_msg, "chat_id", None)
+    for attr in ("chat_id", "peer_id", "sender_id"):
+        cid = getattr(target_msg, attr, None)
+        if cid is not None and not callable(cid):
+            return cid
+    # callback query -> message.chat
+    msg = getattr(target_msg, "message", None)
+    if msg is not None and msg is not target_msg:
+        return _extract_chat_id(msg)
+    return None
 
 
 def legendary_image_path(image_path):
@@ -8911,29 +8963,86 @@ def register_handlers(bot, app_ctx: dict):
 
 
     # ---- bind to platform bot (Bale listen or Peyk decorators) ----
+    plat_name = str(app_ctx.get("platform") or (settings or {}).get("platform") or "?")
+
+    async def _wrap_message(message):
+        try:
+            if getattr(message, "bot", None) is None:
+                try:
+                    message.bot = bot
+                except Exception:
+                    pass
+            log.info("NG message platform=%s uid=%s text=%r", plat_name, _uid(message), (_text(message) or "")[:40])
+        except Exception:
+            pass
+        await on_message(message)
+
+    async def _wrap_callback(cq):
+        try:
+            if getattr(cq, "bot", None) is None:
+                try:
+                    cq.bot = bot
+                except Exception:
+                    pass
+            msg = getattr(cq, "message", None)
+            if msg is not None and getattr(msg, "bot", None) is None:
+                try:
+                    msg.bot = bot
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        data = getattr(cq, "data", None) or getattr(cq, "callback_data", None) or ""
+        if str(data).startswith("ww:"):
+            return
+        await on_callback(cq)
+
     is_peyk = hasattr(bot, "message") and hasattr(bot, "callback_query") and not hasattr(bot, "listen")
+    bound = False
     if is_peyk:
         try:
-            from peyk import F
+            from peyk import F  # noqa: F401
         except Exception:
             F = None
-        @bot.message()
-        async def _peyk_on_message(message):
-            await on_message(message)
+        try:
+            @bot.message()
+            async def _peyk_on_message(message):
+                await _wrap_message(message)
 
-        @bot.callback_query()
-        async def _peyk_on_cb_all(cq):
-            data = getattr(cq, "data", None) or ""
-            if str(data).startswith("ww:"):
-                return  # leave legacy ww: country picker handlers
-            await on_callback(cq)
-        log.info("NG UI registered on Peyk bot")
+            @bot.callback_query()
+            async def _peyk_on_cb_all(cq):
+                await _wrap_callback(cq)
+            bound = True
+            log.info("NG UI registered on Peyk bot platform=%s", plat_name)
+        except Exception:
+            log.exception("peyk decorator bind failed platform=%s", plat_name)
+        # Extra bind styles used by some Peyk platform backends
+        for reg_name in ("on_message", "register_message_handler", "add_message_handler"):
+            reg = getattr(bot, reg_name, None)
+            if callable(reg):
+                try:
+                    reg(_wrap_message)
+                    bound = True
+                    log.info("NG UI extra bind %s platform=%s", reg_name, plat_name)
+                except Exception:
+                    log.debug("extra bind %s failed", reg_name, exc_info=True)
+        for reg_name in ("on_callback_query", "register_callback_handler", "add_callback_handler"):
+            reg = getattr(bot, reg_name, None)
+            if callable(reg):
+                try:
+                    reg(_wrap_callback)
+                    bound = True
+                except Exception:
+                    pass
     else:
         try:
             bot.listen("on_ready")(on_ready)
-            bot.listen("on_message")(on_message)
-            bot.listen("on_callback")(on_callback)
-            log.info("NG UI registered on Bale bot")
+            bot.listen("on_message")(_wrap_message)
+            bot.listen("on_callback")(_wrap_callback)
+            bound = True
+            log.info("NG UI registered on Bale bot platform=%s", plat_name)
         except Exception:
-            log.exception("bale listen bind failed")
+            log.exception("bale listen bind failed platform=%s", plat_name)
+    if not bound:
+        log.error("NG UI FAILED to bind handlers platform=%s", plat_name)
 

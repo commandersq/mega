@@ -381,19 +381,34 @@ async def _claim(pool, db, player_id, code):
 def register_world_handlers(bot, pool, world, settings):
     async def safe_answer(message, body, reply_markup=None):
         try:
-            if settings["platform"] == "rubika":
-                chat = getattr(message, "chat", None)
-                chat_id = getattr(chat, "id", None) if chat is not None else None
+            plat = str(settings.get("platform") or "")
+            chat = getattr(message, "chat", None)
+            chat_id = getattr(chat, "id", None) if chat is not None else None
+            if chat_id is None:
+                chat_id = getattr(message, "chat_id", None)
+            if chat_id is None:
+                raw_chat = getattr(message, "_chat", None)
+                chat_id = raw_chat() if callable(raw_chat) else raw_chat
+            # Prefer explicit send_message on rubika/telegram (answer() often no-ops)
+            if plat in ("rubika", "telegram") or chat_id is not None:
                 if chat_id is None:
-                    chat_id = getattr(message, "chat_id", None)
-                if chat_id is None:
-                    raw_chat = getattr(message, "_chat", None)
-                    chat_id = raw_chat() if callable(raw_chat) else raw_chat
-                if chat_id is None:
-                    raise ValueError("Rubika message has no chat id")
-                await bot.send_message(str(chat_id), str(body), reply_markup=reply_markup)
-            else:
-                await message.answer(body, reply_markup=reply_markup)
+                    raise ValueError(f"{plat or 'platform'} message has no chat id")
+                last_err = None
+                for cid in (str(chat_id), chat_id):
+                    try:
+                        await bot.send_message(cid, str(body), reply_markup=reply_markup)
+                        return True
+                    except TypeError:
+                        try:
+                            await bot.send_message(cid, str(body))
+                            return True
+                        except Exception as e:
+                            last_err = e
+                    except Exception as e:
+                        last_err = e
+                if last_err:
+                    raise last_err
+            await message.answer(body, reply_markup=reply_markup)
             return True
         except Exception as exc:
             log.warning(
