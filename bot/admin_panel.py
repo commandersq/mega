@@ -1684,8 +1684,7 @@ async def handle_admin_pending(game, bot, message, pid, text, st, reply) -> bool
         await _clear_pending(game, pid)
         await reply(message, msg + "\n(برای بازیکن در PV ارسال می‌شود)", ik([[("👤 پروفایل", f"ad:pv:{tid}")]]))
         try:
-            if hasattr(bot, "send_message"):
-                await bot.send_message(int(tid), f"⚠️ اخطار مدیریتی:\n{reason}")
+            await _send_to_player(game, bot, tid, f"⚠️ اخطار مدیریتی:\n{reason}")
         except Exception:
             pass
         return True
@@ -1735,8 +1734,7 @@ async def handle_admin_pending(game, bot, message, pid, text, st, reply) -> bool
                 "jail",
                 f"🔒 پلیر {tid} توسط ادمین {pid} به مدت {minutes} دقیقه در حبس موقت قرار گرفت.",
             )
-            if hasattr(bot, "send_message"):
-                await bot.send_message(int(tid), f"🔒 شما در حبس موقت قرار دارید.\nمدت: {minutes} دقیقه\nدلیل: {reason}")
+            await _send_to_player(game, bot, tid, f"🔒 شما در حبس موقت قرار دارید.\nمدت: {minutes} دقیقه\nدلیل: {reason}")
         except Exception:
             log.exception("jail notify")
         return True
@@ -1990,8 +1988,7 @@ async def handle_admin_pending(game, bot, message, pid, text, st, reply) -> bool
             await reply(message, "متن پیام خالی است.")
             return True
         try:
-            if hasattr(bot, "send_message"):
-                await bot.send_message(int(tid), f"📨 پیام مدیریت:\n{body}"[:3500])
+            await _send_to_player(game, bot, tid, f"📨 پیام مدیریت:\n{body}"[:3500])
             await adm.log_action(pid, "staff_dm", tid, body[:200])
             await _clear_pending(game, pid)
             await reply(message, f"✅ پیام به ادمین `{tid}` ارسال شد.", ik([[("👤", f"ad:staff:{tid}")]]))
@@ -2010,8 +2007,7 @@ async def handle_admin_pending(game, bot, message, pid, text, st, reply) -> bool
             await reply(message, "❌ مجوز ندارید.")
             return True
         try:
-            if hasattr(bot, "send_message"):
-                await bot.send_message(int(tid), f"📨 پیام از پشتیبانی بازی:\n{body}"[:3500])
+            await _send_to_player(game, bot, tid, f"📨 پیام از پشتیبانی بازی:\n{body}"[:3500])
             await adm.log_action(pid, "player_dm", tid, body[:200])
             await _clear_pending(game, pid)
             await reply(message, f"✅ پیام به بازیکن `{tid}` ارسال شد.", ik([[("👤", f"ad:player:{tid}")]]))
