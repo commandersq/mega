@@ -15,9 +15,9 @@ OWNER_ID = int(OWNER_IDS["bale"])
 # Fill these values manually. Do not add spaces around the tokens.
 BOT_TOKENS = {
     "bale": "1662877163:dnx0s4hjXD6TTxESxSp5eZfT_lU2mABi6bg",
-    "telegram": "9017899979:AAF08wJdKmI5HSFbU7Ynit5LxsPBqBVDWOg",
-    "rubika": "DCHCDI0WPUSDEULBQQKOKMJFTFTYDYEZRPAASTANUGIARUQUKWCDYOAPTHOXNIXS",
-    "splus": "71758808:iBp1jPXhG053Goo2E4fHg3XarOnoWimTHpM",
+    "telegram": "9172018783:AAF5G4CzHBv8NwZaKO4kl1MxNZ-JjGcFiBI",
+    "rubika": "DCHCHE0GAETRZXOUZCTIIAGSHWBTJYNPSMFRQNGITDXBRJDICMBJZAFDVNNWONRK",
+    "splus": "71759635:BLv4CdBitPlh4Ax7IVYM3S8m_kratKqAZ_Y",
 }
 
 # Backward-compatible token names.
