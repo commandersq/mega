@@ -861,9 +861,9 @@ class Game:
     async def deliver_statement_to_chat(self, player_id: int, text: str) -> bool:
         """Deliver an approved statement only to the chat group configured for its own platform."""
         try:
-            from bot.platform_ids import decode_pid
-            platform, _external_id = decode_pid(int(player_id))
-            platform = str(platform or "").lower()
+            from bot.platform_ids import decode_pid, platform_name
+            platform_code, _external_id = decode_pid(int(player_id))
+            platform = platform_name(platform_code)
         except Exception:
             log.exception("statement platform decode failed player_id=%s", player_id)
             return False
