@@ -29,6 +29,66 @@ class ChannelRewards:
         self.db = game.db
         self._bot_username: str | None = None
 
+    @staticmethod
+    def _is_soroush_pid(pid: int) -> bool:
+        try:
+            from bot.platform_ids import decode_pid, platform_name
+            code, _external = decode_pid(int(pid))
+            return platform_name(code) == "splus"
+        except Exception:
+            return False
+
+    async def _soroush_broadcast(self, text: str, kb=None) -> int:
+        """Private-only broadcast to Soroush+ players; never uses a group/channel."""
+        from bot.platform_ids import decode_pid, platform_name
+        bots = getattr(self.g, "_bots_by_platform", {}) or {}
+        bot = bots.get("splus") or bots.get("soroush")
+        if not bot or not callable(getattr(bot, "send_message", None)):
+            log.error("Soroush giveaway/raffle DM skipped: bot unavailable")
+            return 0
+        try:
+            rows = await self.db.fetch("SELECT player_id FROM ng_players")
+        except Exception:
+            log.exception("Soroush giveaway/raffle recipient lookup")
+            return 0
+        body = str(text or "")[:3500]
+        sent = 0
+        for row in rows or []:
+            pid = int(row["player_id"])
+            try:
+                code, external = decode_pid(pid)
+                if platform_name(code) != "splus":
+                    continue
+                chat = int(external)
+                if kb is not None:
+                    try:
+                        await bot.send_message(chat, body, components=kb)
+                        sent += 1
+                        continue
+                    except TypeError:
+                        pass
+                if kb is not None:
+                    try:
+                        await bot.send_message(chat, body, reply_markup=kb)
+                        sent += 1
+                        continue
+                    except TypeError:
+                        pass
+                await bot.send_message(chat, body)
+                sent += 1
+            except Exception:
+                log.exception("Soroush giveaway/raffle DM failed pid=%s", pid)
+        return sent
+
+    async def _soroush_player_dm(self, pid: int, text: str) -> bool:
+        if not self._is_soroush_pid(pid):
+            return False
+        try:
+            return bool(await self.g.deliver_to_player(int(pid), str(text)[:3500]))
+        except Exception:
+            log.exception("Soroush reward DM failed pid=%s", pid)
+            return False
+
     def resolve_bot_username(self, bot=None) -> str:
         """Best-effort public username for deep links (ble.ir/<user>)."""
         if self._bot_username:
@@ -679,6 +739,12 @@ class ChannelRewards:
             raise ChannelRewardError("ظرفیت باید عدد صحیح مثبت باشد.")
 
         await self.ensure_schema()
+        if not platform:
+            try:
+                from bot.platform_ids import decode_pid, platform_name
+                platform = platform_name(decode_pid(int(owner_pid))[0])
+            except Exception:
+                platform = None
         ch = await self.resolve_announce_channel(bot, channel, platform=platform)
         gid = await self._next_id("ng_channel_giveaways")
         now = self._now()
@@ -700,14 +766,19 @@ class ChannelRewards:
         else:
             kb = await self._kb_from_rows(await self.giveaway_button_row_async(gid, bot=bot))
         try:
-            msg = await self._send_channel(bot, ch, text, kb)
-            mid = self._msg_id(msg)
-            if mid:
-                await self.db.execute(
-                    "UPDATE ng_channel_giveaways SET message_id=$1 WHERE id=$2",
-                    (mid, gid),
-                )
-                row = await self.db.fetchrow("SELECT * FROM ng_channel_giveaways WHERE id=$1", (gid,))
+            if platform == "splus":
+                sent = await self._soroush_broadcast(text, kb)
+                if sent <= 0:
+                    raise ChannelRewardError("ارسال خصوصی جایزه برای بازیکنان سروش انجام نشد؛ اتصال ربات سروش و شروع خصوصی کاربران را بررسی کنید.")
+            else:
+                msg = await self._send_channel(bot, ch, text, kb)
+                mid = self._msg_id(msg)
+                if mid:
+                    await self.db.execute(
+                        "UPDATE ng_channel_giveaways SET message_id=$1 WHERE id=$2",
+                        (mid, gid),
+                    )
+                    row = await self.db.fetchrow("SELECT * FROM ng_channel_giveaways WHERE id=$1", (gid,))
         except ChannelRewardError:
             await self.db.execute(
                 "UPDATE ng_channel_giveaways SET status='cancelled' WHERE id=$1",
@@ -803,12 +874,16 @@ class ChannelRewards:
         except Exception:
             log.exception("giveaway refresh")
         label = self.prize_label(kind, amount, item)
-        return f"✅ جایزه شما ثبت و واریز شد.\n🎁 {label}\nاز موجودی کشور/انبار خودت قابل استفاده است."
+        receipt = f"✅ جایزه شما ثبت و واریز شد.\n🎁 {label}\nاز موجودی کشور/انبار خودت قابل استفاده است."
+        if self._is_soroush_pid(pid):
+            await self._soroush_player_dm(pid, receipt)
+        return receipt
 
     # ---- Raffles ----
     async def create_raffle(
         self, owner_pid: int, kind: str, amount: float, capacity: int,
-        bot=None, channel: str | None = None, item_code: str | None = None, kb_factory=None,
+        bot=None, channel: str | None = None, item_code: str | None = None,
+        kb_factory=None, platform: str | None = None,
     ) -> dict:
         if not self.g.is_owner(int(owner_pid)):
             raise ChannelRewardError("فقط مالک")
@@ -825,6 +900,12 @@ class ChannelRewards:
         if capacity < 1:
             raise ChannelRewardError("تعداد شرکت‌کنندگان باید عدد صحیح مثبت باشد.")
         await self.ensure_schema()
+        if not platform:
+            try:
+                from bot.platform_ids import decode_pid, platform_name
+                platform = platform_name(decode_pid(int(owner_pid))[0])
+            except Exception:
+                platform = None
         ch = await self.resolve_announce_channel(bot, channel, platform=platform)
         rid = await self._next_id("ng_channel_raffles")
         now = self._now()
@@ -847,14 +928,19 @@ class ChannelRewards:
         else:
             kb = await self._kb_from_rows(await self.raffle_button_row_async(rid, bot=bot))
         try:
-            msg = await self._send_channel(bot, ch, text, kb)
-            mid = self._msg_id(msg)
-            if mid:
-                await self.db.execute(
-                    "UPDATE ng_channel_raffles SET message_id=$1 WHERE id=$2",
-                    (mid, rid),
-                )
-                row = await self.db.fetchrow("SELECT * FROM ng_channel_raffles WHERE id=$1", (rid,))
+            if platform == "splus":
+                sent = await self._soroush_broadcast(text, kb)
+                if sent <= 0:
+                    raise ChannelRewardError("ارسال خصوصی قرعه‌کشی برای بازیکنان سروش انجام نشد؛ اتصال ربات سروش و شروع خصوصی کاربران را بررسی کنید.")
+            else:
+                msg = await self._send_channel(bot, ch, text, kb)
+                mid = self._msg_id(msg)
+                if mid:
+                    await self.db.execute(
+                        "UPDATE ng_channel_raffles SET message_id=$1 WHERE id=$2",
+                        (mid, rid),
+                    )
+                    row = await self.db.fetchrow("SELECT * FROM ng_channel_raffles WHERE id=$1", (rid,))
         except ChannelRewardError:
             await self.db.execute(
                 "UPDATE ng_channel_raffles SET status='cancelled' WHERE id=$1",
@@ -1111,23 +1197,6 @@ class ChannelRewards:
 
         if int(row_now.get("result_announced") or 0) != 1:
             try:
-                if int(row_now.get("teaser_sent") or 0) != 1:
-                    await self._send_channel(
-                        bot, ch, "🎯 آماده‌اید ببینیم برنده خوش‌شانس این دور از قرعه‌کشی کیه؟ 🎲✨"
-                    )
-                    await self.db.execute(
-                        "UPDATE ng_channel_raffles SET teaser_sent=1 WHERE id=$1", (rid,)
-                    )
-                    await asyncio.sleep(3)
-                    await self._send_channel(bot, ch, "3️⃣")
-                    await asyncio.sleep(1)
-                    await self._send_channel(bot, ch, "2️⃣")
-                    await asyncio.sleep(2)
-                    await self._send_channel(bot, ch, "1️⃣")
-                    await asyncio.sleep(3)
-                    await self._send_channel(bot, ch, "🔥🔥🔥")
-                    await asyncio.sleep(5)
-
                 final = (
                     f"🏆 آقای/خانم «{winner_name}»\n\n"
                     f"🎉 برنده خوش‌شانس این دور از قرعه‌کشی ما بودند!\n"
@@ -1135,24 +1204,46 @@ class ChannelRewards:
                     f"امیدواریم دفعات بعدی شما برنده باشید! 🍀\n"
                     f"قرعه‌کشی به پایان رسید."
                 )
-                await self._send_channel(bot, ch, final)
-                await self.db.execute(
-                    "UPDATE ng_channel_raffles SET result_announced=1 WHERE id=$1", (rid,)
-                )
-                try:
+                if self._is_soroush_pid(int(row.get("created_by") or 0)):
+                    sent = await self._soroush_broadcast(final)
+                    if sent <= 0:
+                        raise ChannelRewardError("ارسال نتیجه قرعه‌کشی به پیوی بازیکنان سروش ناموفق بود.")
+                    await self._soroush_player_dm(
+                        int(winner_pid),
+                        f"🏆 تبریک! شما برنده قرعه‌کشی شدید.\n🎁 جایزه: {prize}\nبه حساب کشورتان واریز شد.",
+                    )
+                else:
+                    if int(row_now.get("teaser_sent") or 0) != 1:
+                        await self._send_channel(
+                            bot, ch, "🎯 آماده‌اید ببینیم برنده خوش‌شانس این دور از قرعه‌کشی کیه؟ 🎲✨"
+                        )
+                        await self.db.execute(
+                            "UPDATE ng_channel_raffles SET teaser_sent=1 WHERE id=$1", (rid,)
+                        )
+                        await asyncio.sleep(3)
+                        await self._send_channel(bot, ch, "3️⃣")
+                        await asyncio.sleep(1)
+                        await self._send_channel(bot, ch, "2️⃣")
+                        await asyncio.sleep(2)
+                        await self._send_channel(bot, ch, "1️⃣")
+                        await asyncio.sleep(3)
+                        await self._send_channel(bot, ch, "🔥🔥🔥")
+                        await asyncio.sleep(5)
+                    await self._send_channel(bot, ch, final)
                     await self.notify_user_dm(
                         bot,
                         int(winner_pid),
                         f"🏆 تبریک! شما برنده قرعه‌کشی شدید.\n🎁 جایزه: {prize}\nبه حساب کشورتان واریز شد.",
                     )
-                except Exception:
-                    pass
+                await self.db.execute(
+                    "UPDATE ng_channel_raffles SET result_announced=1 WHERE id=$1", (rid,)
+                )
             except Exception as e:
                 log.warning("raffle announce: %s", e)
 
         try:
             row2 = await self.get_raffle(rid)
-            if row2:
+            if row2 and not self._is_soroush_pid(int(row2.get("created_by") or 0)):
                 kb = None
                 if kb_factory:
                     kb = kb_factory(rid)
