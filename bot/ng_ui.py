@@ -9154,6 +9154,15 @@ def register_handlers(bot, app_ctx: dict):
                     pass
         except Exception:
             pass
+        if plat_name.lower() == "rubika":
+            callback_ts = _rubika_message_timestamp(cq)
+            if callback_ts is not None and callback_ts < rubika_process_started_at - 3:
+                log.info(
+                    "Rubika stale callback ignored | callback_ts=%.3f process_started=%.3f",
+                    callback_ts,
+                    rubika_process_started_at,
+                )
+                return
         data = getattr(cq, "data", None) or getattr(cq, "callback_data", None) or ""
         if str(data).startswith("ww:"):
             return
