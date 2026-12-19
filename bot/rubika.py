@@ -94,3 +94,66 @@ def install_rubika_transport(bot: Any, *, min_interval: float = 5.0) -> bool:
 
     log.info("Rubika-only adaptive outbound queue installed (min_interval=%.1fs)", min_interval)
     return True
+
+def install_rubika_skip_pending(bot: Any, *, page_size: int = 100, max_pages: int = 1000) -> bool:
+    """Drop all Rubika updates queued before this process starts.
+
+    Rubika uses an opaque next_offset_id cursor. Drain pages during the first
+    poll request, then return an empty batch with the newest cursor so the
+    dispatcher starts from live updates only.
+    """
+    client = getattr(bot, "client", None)
+    original = getattr(client, "get_updates", None)
+    if not callable(original):
+        log.error("Rubika startup queue skip unavailable: client.get_updates missing")
+        return False
+    if getattr(client, "_ww_rubika_skip_pending_installed", False):
+        return True
+
+    startup_pending = True
+
+    async def get_updates_live_only(*, offset_id=None, limit=None):
+        nonlocal startup_pending
+        if startup_pending and offset_id is None:
+            cursor = None
+            dropped = 0
+            for _ in range(max_pages):
+                updates, next_cursor = await original(
+                    offset_id=cursor,
+                    limit=page_size,
+                )
+                dropped += len(updates or [])
+                if not updates:
+                    if next_cursor:
+                        cursor = next_cursor
+                    break
+                if not next_cursor or next_cursor == cursor:
+                    log.warning(
+                        "Rubika startup queue drain stopped: cursor did not advance; dropped=%s",
+                        dropped,
+                    )
+                    break
+                cursor = next_cursor
+            else:
+                log.warning(
+                    "Rubika startup queue drain reached page cap=%s; dropped=%s",
+                    max_pages,
+                    dropped,
+                )
+            startup_pending = False
+            log.info(
+                "Rubika startup queue cleared; ignored %s offline update(s)",
+                dropped,
+            )
+            return [], cursor
+        return await original(offset_id=offset_id, limit=limit)
+
+    try:
+        setattr(client, "get_updates", get_updates_live_only)
+        setattr(client, "_ww_rubika_skip_pending_installed", True)
+    except Exception:
+        log.exception("Rubika startup queue skip installation failed")
+        return False
+    log.info("Rubika startup pending-update drain installed")
+    return True
+
