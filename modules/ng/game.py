@@ -808,30 +808,41 @@ class Game:
     async def deliver_to_player(self, pid: int, text: str, reply_markup=None) -> bool:
         try:
             from bot.platform_ids import decode_pid, platform_name
-            code, external = decode_pid(int(pid))
-            plat = platform_name(code)
+            raw = int(pid)
+            if raw < 10**14:
+                external = raw
+                plat = None
+            else:
+                code, external = decode_pid(raw)
+                plat = platform_name(code) if code else None
+                if not code:
+                    external = raw
         except Exception:
             external = int(pid)
             plat = None
         bots = getattr(self, "_bots_by_platform", {}) or {}
         bot = bots.get(plat) if plat else None
+        if bot is None and plat == "splus":
+            bot = bots.get("soroush")
         if bot is None:
             bot = getattr(self, "_bot_ref", None) or getattr(self, "bot", None)
         if not bot or not hasattr(bot, "send_message"):
             return False
         body = str(text)[:3500]
-        try:
-            if reply_markup is not None:
-                try:
-                    await bot.send_message(int(external), body, reply_markup=reply_markup)
-                    return True
-                except TypeError:
-                    pass
-            await bot.send_message(int(external), body)
-            return True
-        except Exception:
-            log.exception("deliver_to_player %s", pid)
-            return False
+        for chat in (int(external), str(int(external))):
+            try:
+                if reply_markup is not None:
+                    try:
+                        await bot.send_message(chat, body, reply_markup=reply_markup)
+                        return True
+                    except TypeError:
+                        pass
+                await bot.send_message(chat, body)
+                return True
+            except Exception:
+                log.exception("deliver_to_player chat=%s pid=%s", chat, pid)
+                continue
+        return False
 
     async def deliver_to_log_group(self, text: str, platform: str | None = None) -> bool:
         bots = getattr(self, "_bots_by_platform", {}) or {}

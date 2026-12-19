@@ -6,6 +6,42 @@ from modules.ng.admin_system import RANK_FA, RANK_ORDER, rank_label, parse_jail_
 
 log = logging.getLogger(__name__)
 
+async def _send_to_player(game, bot, target_pid: int, text: str) -> bool:
+    """Send PV using platform-aware delivery (decode namespaced ids)."""
+    body = str(text or "")[:3500]
+    tid = int(target_pid)
+    if game is not None and hasattr(game, "deliver_to_player"):
+        try:
+            ok = await game.deliver_to_player(tid, body)
+            if ok:
+                return True
+        except Exception:
+            log.exception("deliver_to_player %s", tid)
+    external = tid
+    try:
+        from bot.platform_ids import decode_pid
+        code, external = decode_pid(tid)
+        if int(tid) < 10**14:
+            external = int(tid)
+        # code 0 means not namespaced
+        if int(code) == 0:
+            external = int(tid)
+    except Exception:
+        external = tid
+    if bot is not None and hasattr(bot, "send_message"):
+        try:
+            await bot.send_message(int(external), body)
+            return True
+        except Exception:
+            log.exception("send_message external=%s raw=%s", external, tid)
+            try:
+                await bot.send_message(str(int(external)), body)
+                return True
+            except Exception:
+                raise
+    return False
+
+
 
 def _ik(rows):
     from bot.ng_ui import ik
@@ -2232,7 +2268,7 @@ async def handle_admin_pending(game, bot, message, pid, text, st, reply) -> bool
                 ban = None
             if ban and hasattr(bot, "send_message"):
                 try:
-                    await bot.send_message(int(tid), game.format_ban_user_notice(ban, str(tid)))
+                    await _send_to_player(game, bot, tid, game.format_ban_user_notice(ban, str(tid)))
                 except Exception:
                     pass
             if ban:
