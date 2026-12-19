@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from modules.ng.menu_session import MENU_SESSIONS, EXPIRED_MENU_TEXT, FORBIDDEN_MENU_TEXT
 from bot.ui import menus_v4 as v4ui
 
@@ -1009,6 +1010,50 @@ async def build_claim_country_rows(game, pid: int, page: int = 0):
 
 def register_handlers(bot, app_ctx: dict):
 
+
+    # Rubika can replay updates accumulated while the process was offline.
+    # Only messages created after this process started may enter its handlers.
+    rubika_process_started_at = time.time()
+
+    def _rubika_message_timestamp(message):
+        import datetime
+        for attr in ("date", "timestamp", "created_at", "created", "time"):
+            value = getattr(message, attr, None)
+            if value is None and isinstance(message, dict):
+                value = message.get(attr)
+            if value is None:
+                continue
+            if isinstance(value, datetime.datetime):
+                if value.tzinfo is None:
+                    value = value.replace(tzinfo=datetime.timezone.utc)
+                return value.timestamp()
+            if isinstance(value, (int, float)):
+                stamp = float(value)
+                return stamp / 1000.0 if stamp > 100000000000 else stamp
+            if isinstance(value, str):
+                raw = value.strip()
+                if not raw:
+                    continue
+                try:
+                    numeric = float(raw)
+                    return numeric / 1000.0 if numeric > 100000000000 else numeric
+                except ValueError:
+                    try:
+                        parsed = datetime.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                        if parsed.tzinfo is None:
+                            parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+                        return parsed.timestamp()
+                    except ValueError:
+                        continue
+        for attr in ("message", "new_message", "data", "payload"):
+            nested = getattr(message, attr, None)
+            if nested is None and isinstance(message, dict):
+                nested = message.get(attr)
+            if nested is not None and nested is not message:
+                stamp = _rubika_message_timestamp(nested)
+                if stamp is not None:
+                    return stamp
+        return None
 
     game = app_ctx["game"]
     settings = app_ctx["settings"]
@@ -9079,9 +9124,19 @@ def register_handlers(bot, app_ctx: dict):
                     message.bot = bot
                 except Exception:
                     pass
+            if plat_name.lower() == "rubika":
+                message_ts = _rubika_message_timestamp(message)
+                if message_ts is not None and message_ts < rubika_process_started_at - 3:
+                    log.info(
+                        "Rubika stale update ignored | message_ts=%.3f process_started=%.3f",
+                        message_ts,
+                        rubika_process_started_at,
+                    )
+                    return
             log.info("NG message platform=%s uid=%s text=%r", plat_name, _uid(message, plat_name), (_text(message) or "")[:40])
         except Exception:
-            pass
+            log.exception("message pre-handler failed platform=%s", plat_name)
+            return
         await on_message(message)
 
     async def _wrap_callback(cq):
