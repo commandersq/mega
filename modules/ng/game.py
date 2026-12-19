@@ -858,6 +858,41 @@ class Game:
                 continue
         return False
 
+    async def deliver_statement_to_chat(self, player_id: int, text: str) -> bool:
+        """Deliver an approved statement only to the chat group configured for its own platform."""
+        try:
+            from bot.platform_ids import decode_pid
+            platform, _external_id = decode_pid(int(player_id))
+            platform = str(platform or "").lower()
+        except Exception:
+            log.exception("statement platform decode failed player_id=%s", player_id)
+            return False
+
+        bots = getattr(self, "_bots_by_platform", {}) or {}
+        bot = bots.get(platform)
+        if not bot and platform == "soroush":
+            bot = bots.get("splus")
+        if not bot:
+            log.error("statement delivery skipped: no bot for platform=%s player_id=%s", platform, player_id)
+            return False
+        try:
+            # Deliberately do not fall back to global/main/log destinations:
+            # each platform must use its own /owner -> chat group setting.
+            dest = await self.get_platform_channel(platform, "chat")
+        except Exception:
+            log.exception("statement chat lookup failed platform=%s", platform)
+            return False
+        if not dest:
+            log.error("statement delivery skipped: chat group is not configured for platform=%s", platform)
+            return False
+        try:
+            await bot.send_message(str(dest).strip(), str(text or "")[:3500])
+            log.info("statement delivered platform=%s destination=%s player_id=%s", platform, dest, player_id)
+            return True
+        except Exception:
+            log.exception("statement delivery failed platform=%s destination=%s", platform, dest)
+            return False
+
     async def deliver_to_log_group(self, text: str, platform: str | None = None) -> bool:
         bots = getattr(self, "_bots_by_platform", {}) or {}
         # Prefer platform bot if specified, else try each platform with its own log channel
@@ -4410,9 +4445,11 @@ class Game:
             )
             text = "🇺🇳 بیانیه رسمی سازمان ملل" + chr(10) + chr(10) + body[:2000]
             text, meta = self.format_statement_payload(text, media_type, media_file_id)
-            # only one group delivery path (pin queue) — avoid double post
-            await self.log_activity("group_pin_statement", text, UN_CODE, pid, meta=meta)
-            return "✅ بیانیه سازمان ملل منتشر شد و برای پین در گروه اصلی صف شد."
+            delivered = await self.deliver_statement_to_chat(pid, text)
+            await self.log_activity("group_statement", text, UN_CODE, pid, meta=meta)
+            if delivered:
+                return "✅ بیانیه سازمان ملل در گروه چت پلتفرم منتشر شد."
+            return "⚠️ بیانیه ثبت شد، اما ارسال به گروه چت انجام نشد. تنظیم گروه همان پلتفرم و دسترسی ربات را بررسی کنید."
         try:
             await self.db.execute(
                 "INSERT INTO ng_statements (id, country_code, player_id, body, status, created_at, media_type, media_file_id) VALUES ($1,$2,$3,$4,'pending',$5,$6,$7)",
@@ -4469,9 +4506,11 @@ class Game:
                 mt = (s.get("media_type") or "").strip()
                 mf = (s.get("media_file_id") or "").strip()
                 text, meta = self.format_statement_payload(text, mt, mf)
-                # one path only: group_log_loop sends and pins
-                await self.log_activity("group_pin_statement", text, UN_CODE, actor, meta=meta)
-                return "✅ بیانیه سازمان ملل منتشر و برای پین صف شد."
+                delivered = await self.deliver_statement_to_chat(int(s["player_id"]), text)
+                await self.log_activity("group_statement", text, UN_CODE, int(s["player_id"]), meta=meta)
+                if delivered:
+                    return "✅ بیانیه سازمان ملل در گروه چت پلتفرم منتشر شد."
+                return "⚠️ بیانیه تأیید شد، اما ارسال به گروه چت انجام نشد. تنظیم گروه همان پلتفرم و دسترسی ربات را بررسی کنید."
             name = (c or {}).get("name_fa") or s["country_code"]
             leader = (c or {}).get("leader_fa") or "رهبر"
             text = (
@@ -4482,8 +4521,11 @@ class Game:
             mt = (s.get("media_type") or "").strip()
             mf = (s.get("media_file_id") or "").strip()
             text, meta = self.format_statement_payload(text, mt, mf)
-            await self.broadcast_log("statement", text, meta=meta)
-            return text
+            delivered = await self.deliver_statement_to_chat(int(s["player_id"]), text)
+            await self.log_activity("group_statement", text, s["country_code"], int(s["player_id"]), meta=meta)
+            if delivered:
+                return "✅ بیانیه تأیید و در گروه چت همان پلتفرم منتشر شد."
+            return "⚠️ بیانیه تأیید شد، اما ارسال به گروه چت انجام نشد. تنظیم گروه همان پلتفرم و دسترسی ربات را بررسی کنید."
         return "بیانیه رد شد."
 
     # ---------- admin ----------
