@@ -1,33 +1,23 @@
 # وضعیت انتقال World War → Peyk (dkrobot)
 
-## مرجع
-- Repo: commandersw/World-war-bale-bot (فقط خواندنی)
-- آخرین commit بررسی‌شده در شروع کار: `3dfb622`
+## مرجع (خواندنی)
+- `commandersw/World-war-bale-bot`
+- بدون هیچ تغییر روی مرجع
 
 ## مقصد
-- Repo: commandersq/dkrobot
-- Commit انتقال هسته: `7cba58a`
+- `commandersq/dkrobot`
 
-## انجام‌شده
-| بخش | مرجع | مقصد | Peyk | توضیح |
-|-----|------|------|------|--------|
-| منوی اصلی (متن/ترتیب دکمه‌ها) | ✅ | ✅ | ✅ | مطابق menus_v4 |
-| modules/ng هسته بازی | ✅ | ✅ | ✅ | بدون legendary/paid_shop |
-| Migrationهای NG | ✅ | ✅ | — | افزایشی، بدون reset |
-| Callbackهای ng:home/back/claim | ✅ | ✅ | ✅ | bot/ng_handlers.py |
-| فروشگاه/انبار hub | ✅ | ✅ جزئی | ✅ | UI hub؛ خرید کامل در حال تکمیل |
-| اتحاد/نظامی/نفت UI | ✅ | ✅ جزئی | ✅ | منو و مسیر؛ منطق کامل تدریجی |
-| Legendary | ✅ | ❌ عمداً حذف | — | طبق دستور |
-| فروشگاه پولی (wallet) | ✅ | ❌ عمداً حذف | — | طبق دستور |
-| پنل ادمین کامل | ✅ | ⏳ | ⏳ | هنوز کامل منتقل نشده |
-| ng_ui.py تمام مسیرها | ✅ | ⏳ | ⏳ | ~8600 خط؛ انتقال تدریجی |
+## حذف‌شده از مقصد (عمدی)
+- Legendary
+- فروشگاه پولی / wallet (`ng:pshop`)
+- تداخل text_router با دکمه‌های NG (دیگر دوباره‌handle نمی‌شوند)
 
-## دست‌نخورده (امنیتی)
-- config.py توکن‌ها و DATABASE_URL
-- متغیرهای محیطی Railway
+## هم‌راستا با مرجع
+- متن و ترتیب منوی اصلی (menus_v4)
+- hub بخش‌های بیشتر و زیرمنوها (mil/diplo/oil/industry/docs/info)
+- callbackهای کلیدی `ng:*` (home/back/claim/shop/inv/more/…)
+- هسته `modules/ng` + migrationهای افزایشی
 
-## قدم بعدی پیشنهادی
-1. اتصال کامل callbackهای نظامی/حمله/دفاع به متدهای Game
-2. خرید فروشگاه و سبد
-3. پنل مدیریت
-4. تیکت پشتیبانی end-to-end
+## باقی‌مانده
+- منطق کامل حمله/خرید سبد/پنل ادمین end-to-end
+- برخی callbackهای عمیق ng_ui هنوز پیام «در حال اتصال» دارند

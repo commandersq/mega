@@ -503,18 +503,16 @@ def register_world_handlers(bot, pool, world, settings):
 
     @bot.command("help")
     async def help_command(message):
-        await safe_answer(message, 
+        await safe_answer(message,
             "📖 راهنمای WORLD WAR\n\n"
-            "/start — شروع بازی\n/countries — فهرست کشورها\n"
-            "/claim CODE — انتخاب کشور، نمونه: /claim IR\n"
-            "/country — داشبورد کشور من\n/management — مدیریت کشور\n"
-            "/shop — فروشگاه (خیالی و بازی)\n/cart — سبد خرید\n/checkout — تسویه از خزانه کشور\n"
-            "/inventory — انبار\n/trade — تجارت منابع\n"
-            "/alliances — اتحادهای جهان\n/alliance — اتحاد من\n/peace — دیپلماسی و پیمان صلح\n"
-            "/news — اخبار جهان\n/report — گزارش کشور\n/menu — منوی اصلی\n"
-            "/ticket — ثبت درخواست پشتیبانی\n/mytickets — درخواست‌های من\n"
-            "/status — وضعیت ربات\n/help — راهنما\n\n"
-            "این ربات یک بازی داستانی و سرگرمی است. تمام نام‌ها و رویدادهای داخل آن ساختگی‌اند و نباید با دنیای واقعی اشتباه گرفته شوند. این بازی برای افراد زیر ۱۵ سال توصیه نمی‌شود."
+            "از دکمه‌های منوی پایین استفاده کنید:\n"
+            "• 🗺 انتخاب کشور\n"
+            "• 🏛 کشور من / 💰 وضعیت اقتصاد\n"
+            "• 🛒 فروشگاه جنگ / 📦 انبار تجهیزات\n"
+            "• ⚔️ بخش نظامی / 🤝 اتحاد نظامی\n"
+            "• 📂 بخش‌های بیشتر / 🎫 پشتیبانی\n\n"
+            "/start — شروع مجدد\n/menu — منوی اصلی\n/status — وضعیت ربات\n\n"
+            "این ربات یک بازی داستانی و سرگرمی است."
         )
 
     @bot.command("menu")
@@ -1102,6 +1100,13 @@ def register_world_handlers(bot, pool, world, settings):
         text = (getattr(message, "text", None) or "").strip()
         if not text or text.startswith("/"):
             return
+        # NG reply-keyboard labels are owned by bot.ng_handlers
+        try:
+            from bot.ng_handlers import NG_OWNED_TEXTS
+            if text.strip() in NG_OWNED_TEXTS:
+                return
+        except Exception:
+            pass
         low = text.lower()
         if low in ("منو", "بازگشت", "⬅️ بازگشت به منو"):
             await menu(message)
