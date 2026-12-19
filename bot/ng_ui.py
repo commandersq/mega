@@ -519,6 +519,19 @@ async def reply(msg, text, kb=None, bot=None):
         and hasattr(bot, "send_message")
     ):
         rubika_chat = str(chat_id)
+        # Rubika private updates may expose the bot-peer id (b0...) as chat.id
+        # while the actual user recipient is sender_id (u0...). For private
+        # replies, target the sender; keep group/channel chat ids unchanged.
+        try:
+            rubika_sender = _uid(msg, "rubika")
+            if (
+                rubika_chat.startswith("b0")
+                and str(rubika_sender or "").startswith("u0")
+            ):
+                rubika_chat = str(rubika_sender)
+                log.info("Rubika private reply target normalized to sender id")
+        except Exception:
+            log.debug("Rubika sender target normalization skipped", exc_info=True)
         try:
             await bot.send_message(rubika_chat, body, reply_markup=markup)
             return
