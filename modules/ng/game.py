@@ -523,8 +523,31 @@ class Game:
             log.exception("apply donation settings")
 
     def is_primary_owner(self, pid: int) -> bool:
-        """Only config OWNER_ID may manage the co-owner list."""
-        return bool(self.owner_id) and int(pid) == int(self.owner_id)
+        """Config primary owner (encoded or raw)."""
+        try:
+            pid = int(pid)
+        except Exception:
+            return False
+        if self.owner_id and pid == int(self.owner_id):
+            return True
+        try:
+            from bot.platform_ids import encode_pid, decode_pid
+            import config as _cfg
+            # primary is bale OWNER_ID / OWNER_IDS.bale
+            raw = str((getattr(_cfg, "OWNER_IDS", {}) or {}).get("bale") or getattr(_cfg, "OWNER_ID", "") or "").strip()
+            if raw.isdigit():
+                ext = int(raw)
+                if pid == ext or pid == encode_pid("bale", ext):
+                    return True
+                try:
+                    code, pe = decode_pid(pid)
+                    if pe == ext:
+                        return True
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        return False
 
     async def list_extra_owner_ids(self) -> list[int]:
         try:
@@ -4482,11 +4505,34 @@ class Game:
             return True
         if pid in getattr(self, "_extra_owner_ids", set()):
             return True
-        # Fallback: platform-namespaced OWNER_IDS
+        # Encoded OWNER_IDS from config
         try:
-            from bot.platform_ids import all_config_owner_pids
-            if pid in all_config_owner_pids():
+            from bot.platform_ids import all_config_owner_pids, decode_pid, encode_pid
+            owners = all_config_owner_pids()
+            if pid in owners:
                 return True
+            # Also accept raw external ids listed in config (any platform)
+            try:
+                import config as _cfg
+                for plat, raw in (getattr(_cfg, "OWNER_IDS", {}) or {}).items():
+                    s = str(raw or "").strip()
+                    if not s.isdigit():
+                        continue
+                    ext = int(s)
+                    if pid == ext or pid == encode_pid(str(plat), ext):
+                        return True
+                    # if pid is encoded, compare external part
+                    try:
+                        _, pe = decode_pid(pid)
+                        if pe == ext:
+                            return True
+                    except Exception:
+                        pass
+                oid = getattr(_cfg, "OWNER_ID", None)
+                if oid is not None and (pid == int(oid) or pid == encode_pid("bale", int(oid))):
+                    return True
+            except Exception:
+                pass
         except Exception:
             pass
         return False

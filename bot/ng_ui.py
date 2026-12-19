@@ -1046,6 +1046,11 @@ def register_handlers(bot, app_ctx: dict):
             pid = _uid(message)
             if not pid:
                 return
+            try:
+                plat = (app_ctx.get("platform") or (app_ctx.get("settings") or {}).get("platform") or "bale")
+                pid = encode_pid(plat, pid)
+            except Exception:
+                log.exception("encode_pid message")
             username, display = _names(message)
             # Paid shop receipt photo (any image/file while waiting for receipt)
             try:
@@ -1246,6 +1251,12 @@ def register_handlers(bot, app_ctx: dict):
                 log.exception("staff admin text early")
 
             if text in ("/owner", "/panel", BTN_OWNER, v4ui.BTN_OWNER):
+                if not owner:
+                    # last-chance: re-check with is_owner (encoded) and raw external from message
+                    try:
+                        owner = game.is_owner(pid)
+                    except Exception:
+                        owner = False
                 if not owner:
                     await reply(message, "❌ دسترسی مجاز نیست.")
                     return
