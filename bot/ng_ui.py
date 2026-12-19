@@ -398,57 +398,71 @@ async def create_bot(token: str):
     return Bot(token)
 
 
-def _uid(obj):
-    """Resolve numeric user id from message or callback (Bale/Peyk/Telegram/Rubika)."""
+def _uid(obj, platform=None):
+    """Resolve sender id from Peyk-normalized messages and callbacks."""
     if obj is None:
         return None
-    for attr in ("from_user", "user", "author", "from_", "sender", "from_user_id"):
-        u = getattr(obj, attr, None)
-        if u is None:
-            continue
-        if isinstance(u, (int, float, str)) and str(u).lstrip("-").isdigit():
-            try:
-                return int(u)
-            except Exception:
-                pass
-        if isinstance(u, dict):
-            raw = u.get("user_id") or u.get("id") or u.get("peer_id")
-        else:
-            raw = (
-                getattr(u, "user_id", None)
-                or getattr(u, "id", None)
-                or getattr(u, "peer_id", None)
-            )
-        try:
-            if raw is not None:
-                return int(raw)
-        except Exception:
-            pass
-    for attr in ("user_id", "from_id", "sender_id", "peer_id", "chat_id"):
-        raw = getattr(obj, attr, None)
-        if raw is None:
-            continue
-        if hasattr(raw, "id"):
-            try:
-                return int(getattr(raw, "id"))
-            except Exception:
-                pass
-        try:
-            return int(raw)
-        except Exception:
-            pass
-    # Telegram private: chat.id often equals user id
-    chat = getattr(obj, "chat", None)
-    if chat is not None:
-        try:
-            ctype = getattr(chat, "type", None) or (chat.get("type") if isinstance(chat, dict) else None)
-            cid = getattr(chat, "id", None) if not isinstance(chat, dict) else chat.get("id")
-            if cid is not None and str(ctype) in ("private", "Private", "PRIVATE", "user", None, ""):
-                return int(cid)
-        except Exception:
-            pass
-    return None
+    rubika = str(platform or "").lower() == "rubika"
 
+    def field(value, name):
+        if isinstance(value, dict):
+            return value.get(name)
+        return getattr(value, name, None)
+
+    def normalize(raw):
+        if raw is None:
+            return None
+        if hasattr(raw, "id") and not isinstance(raw, (str, bytes, int, float)):
+            raw = field(raw, "id")
+        if raw is None:
+            return None
+        value = str(raw).strip()
+        if not value:
+            return None
+        if value.lstrip("-").isdigit():
+            try:
+                return int(value)
+            except Exception:
+                return None
+        # Rubika sender IDs are opaque strings (e.g. u...); do not discard them.
+        return value if rubika else None
+
+    for attr in ("from_user", "user", "author", "from_", "sender", "from_user_id"):
+        candidate = field(obj, attr)
+        if candidate is None:
+            continue
+        if isinstance(candidate, (int, float, str)):
+            found = normalize(candidate)
+        else:
+            found = None
+            for key in ("user_id", "id", "peer_id", "sender_id"):
+                found = normalize(field(candidate, key))
+                if found is not None:
+                    break
+        if found is not None:
+            return found
+
+    for attr in ("user_id", "from_id", "sender_id", "peer_id"):
+        found = normalize(field(obj, attr))
+        if found is not None:
+            return found
+
+    # Some backends wrap the normalized message in an update/event object.
+    for attr in ("message", "new_message", "updated_message", "data", "update", "payload"):
+        nested = field(obj, attr)
+        if nested is not None and nested is not obj:
+            found = _uid(nested, platform)
+            if found is not None:
+                return found
+
+    # Telegram private chats may omit from_user in service messages.
+    chat = field(obj, "chat")
+    if chat is not None:
+        ctype = field(chat, "type") or field(chat, "chat_type")
+        cid = field(chat, "id") or field(chat, "chat_id")
+        if cid is not None and str(ctype).lower() in ("private", "user", "unknown", ""):
+            return normalize(cid)
+    return None
 
 def _text(m):
     """Extract plain text from Peyk/Bale message variants."""
@@ -954,6 +968,47 @@ def register_handlers(bot, app_ctx: dict):
         await game.touch_player(pid, username, display)
         await game.assert_not_banned(pid)
 
+    async def _resolve_pid(platform, external_id, username=None, display=None):
+        """Keep numeric platform IDs unchanged; map Rubika's opaque GUIDs persistently."""
+        from bot.platform_ids import encode_pid, RUBIKA_IDENTITY_BASE
+
+        plat = str(platform or "bale").lower()
+        raw = str(external_id or "").strip()
+        if not raw:
+            raise ValueError("empty platform user id")
+        if raw.lstrip("-").isdigit():
+            return encode_pid(plat, int(raw))
+        if plat != "rubika":
+            raise ValueError(f"non-numeric user id is unsupported on {plat}")
+
+        row = await game.db.fetchrow(
+            """
+            INSERT INTO ww_player_identity(platform, external_id, username, display_name)
+            VALUES($1,$2,$3,$4)
+            ON CONFLICT(platform, external_id) DO UPDATE SET
+                username=COALESCE(EXCLUDED.username, ww_player_identity.username),
+                display_name=COALESCE(EXCLUDED.display_name, ww_player_identity.display_name)
+            RETURNING id
+            """,
+            (plat, raw, username, display),
+        )
+        if not row:
+            raise RuntimeError("could not resolve Rubika identity")
+        pid = encode_pid(plat, RUBIKA_IDENTITY_BASE + int(row["id"]))
+
+        # Configured Rubika owners may also use opaque (non-numeric) IDs.
+        try:
+            import config as _cfg
+            configured = str(((getattr(_cfg, "OWNER_IDS", {}) or {}).get("rubika")) or "").strip()
+            if configured and configured == raw:
+                extra = set(getattr(game, "_extra_owner_ids", set()) or set())
+                extra.add(int(pid))
+                game._extra_owner_ids = extra
+        except Exception:
+            log.debug("could not resolve Rubika owner identity", exc_info=True)
+        return pid
+
+
     async def require_membership(pid, message_or_cq, is_callback=False, *, force: bool = False):
         """Forced membership disabled in Peyk destination — always allow."""
         return True
@@ -1118,15 +1173,16 @@ def register_handlers(bot, app_ctx: dict):
                 return
             if not text and media_caption:
                 text = media_caption
-            pid = _uid(message)
-            if not pid:
+            plat = str(app_ctx.get("platform") or (app_ctx.get("settings") or {}).get("platform") or "bale").lower()
+            external_pid = _uid(message, plat)
+            if not external_pid:
                 return
-            try:
-                plat = (app_ctx.get("platform") or (app_ctx.get("settings") or {}).get("platform") or "bale")
-                pid = encode_pid(plat, pid)
-            except Exception:
-                log.exception("encode_pid message")
             username, display = _names(message)
+            try:
+                pid = await _resolve_pid(plat, external_pid, username, display)
+            except Exception:
+                log.exception("resolve message player id platform=%s", plat)
+                return
             # Paid shop receipt photo (any image/file while waiting for receipt)
             try:
                 st_rcpt = await _get_pending(game, pid)
@@ -3362,21 +3418,14 @@ def register_handlers(bot, app_ctx: dict):
             if isinstance(data, dict):
                 data = data.get("data") or data.get("callback_data") or data.get("payload") or ""
             data = str(data or "").strip()
-            pid = _uid(cq)
-            if not pid:
-                # last attempt from nested structures
+            plat = str(app_ctx.get("platform") or (app_ctx.get("settings") or {}).get("platform") or "bale").lower()
+            external_pid = _uid(cq, plat)
+            pid = None
+            if external_pid:
                 try:
-                    fr = getattr(cq, "from_user", None) or getattr(cq, "user", None)
-                    if isinstance(fr, dict):
-                        pid = int(fr.get("id") or fr.get("user_id"))
+                    pid = await _resolve_pid(plat, external_pid)
                 except Exception:
-                    pid = None
-            if pid:
-                try:
-                    plat = (app_ctx.get("platform") or (app_ctx.get("settings") or {}).get("platform") or "bale")
-                    pid = encode_pid(plat, pid)
-                except Exception:
-                    log.exception("encode_pid callback")
+                    log.exception("resolve callback player id platform=%s", plat)
             if not pid or not data:
                 log.warning(
                     "callback ignored pid=%s data=%r cq_type=%s",
@@ -8972,7 +9021,7 @@ def register_handlers(bot, app_ctx: dict):
                     message.bot = bot
                 except Exception:
                     pass
-            log.info("NG message platform=%s uid=%s text=%r", plat_name, _uid(message), (_text(message) or "")[:40])
+            log.info("NG message platform=%s uid=%s text=%r", plat_name, _uid(message, plat_name), (_text(message) or "")[:40])
         except Exception:
             pass
         await on_message(message)

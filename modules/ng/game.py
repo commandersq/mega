@@ -807,7 +807,7 @@ class Game:
 
     async def deliver_to_player(self, pid: int, text: str, reply_markup=None) -> bool:
         try:
-            from bot.platform_ids import decode_pid, platform_name
+            from bot.platform_ids import decode_pid, platform_name, RUBIKA_IDENTITY_BASE
             raw = int(pid)
             if raw < 10**14:
                 external = raw
@@ -817,9 +817,18 @@ class Game:
                 plat = platform_name(code) if code else None
                 if not code:
                     external = raw
+            if plat == "rubika" and int(external) >= RUBIKA_IDENTITY_BASE:
+                identity_id = int(external) - RUBIKA_IDENTITY_BASE
+                identity = await self.db.fetchrow(
+                    "SELECT external_id FROM ww_player_identity WHERE id=$1 AND platform=$2",
+                    (identity_id, "rubika"),
+                )
+                if not identity:
+                    return False
+                external = str(identity["external_id"])
         except Exception:
-            external = int(pid)
-            plat = None
+            log.exception("resolve outbound player identity pid=%s", pid)
+            return False
         bots = getattr(self, "_bots_by_platform", {}) or {}
         bot = bots.get(plat) if plat else None
         if bot is None and plat == "splus":
@@ -829,7 +838,12 @@ class Game:
         if not bot or not hasattr(bot, "send_message"):
             return False
         body = str(text)[:3500]
-        for chat in (int(external), str(int(external))):
+        try:
+            numeric_external = int(external)
+            chats = (numeric_external, str(numeric_external))
+        except (TypeError, ValueError):
+            chats = (str(external),)
+        for chat in chats:
             try:
                 if reply_markup is not None:
                     try:

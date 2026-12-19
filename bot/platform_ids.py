@@ -12,6 +12,9 @@ PLAT_CODE = {
 # 1e15 leaves room for platform external ids up to 15 digits
 _NS = 10**15
 
+# Reserved sub-range for Rubika GUIDs mapped through ww_player_identity.
+RUBIKA_IDENTITY_BASE = 900_000_000_000_000
+
 
 def encode_pid(platform: str | None, external_id: int | str) -> int:
     p = PLAT_CODE.get(str(platform or "bale").lower(), 9)
