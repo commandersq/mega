@@ -821,12 +821,9 @@ def register_handlers(bot, app_ctx: dict):
         await game.assert_not_banned(pid)
 
     async def require_membership(pid, message_or_cq, is_callback=False, *, force: bool = False):
-        """Block non-members when forced membership is enabled.
-
-        Group chats: at most one soft notice per user per group; never spam.
-        Private chats: always block gameplay and show join buttons.
-        Never process/reply to the bot's own messages.
-        """
+        """Forced membership disabled in Peyk destination — always allow."""
+        return True
+        # legacy body kept unreachable for reference parity
         if not await game.membership_enabled():
             return True
         if game.is_owner(pid):

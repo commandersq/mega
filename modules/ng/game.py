@@ -8415,23 +8415,22 @@ class Game:
 
 
     async def _seed_membership(self) -> None:
+        """Membership gate disabled for Peyk destination: never force join."""
         row = await self.db.fetchrow("SELECT id FROM ng_membership_cfg WHERE id=1")
         if not row:
             await self.db.execute(
-                "INSERT INTO ng_membership_cfg (id, force_enabled) VALUES (1,1)"
+                "INSERT INTO ng_membership_cfg (id, force_enabled) VALUES (1,0)"
             )
-        exists = await self.db.fetchrow(
-            "SELECT id FROM ng_forced_chats WHERE chat_id=$1", ("@warworld3",)
-        )
-        if not exists:
-            nid = await self.db.fetchrow("SELECT COALESCE(MAX(id),0)+1 AS id FROM ng_forced_chats")
+        else:
+            # Hard-disable forced membership on every bootstrap
             await self.db.execute(
-                """
-                INSERT INTO ng_forced_chats (id, chat_id, title, invite_link, kind, active)
-                VALUES ($1,$2,$3,$4,'group',1)
-                """,
-                (int(nid["id"]), "@warworld3", "WORLD WAR", "https://ble.ir/warworld3"),
+                "UPDATE ng_membership_cfg SET force_enabled=0 WHERE id=1"
             )
+        # Deactivate any previously forced chats (keep rows for admin history)
+        try:
+            await self.db.execute("UPDATE ng_forced_chats SET active=0")
+        except Exception:
+            log.exception("deactivate forced chats")
 
     # ---------- test mode ----------
     async def is_test_mode(self, pid: int) -> bool:
@@ -8568,8 +8567,8 @@ class Game:
 
     # ---------- forced membership ----------
     async def membership_enabled(self) -> bool:
-        row = await self.db.fetchrow("SELECT force_enabled FROM ng_membership_cfg WHERE id=1")
-        return bool(row and int(row.get("force_enabled") or 0) == 1)
+        # Forced join disabled in this deployment
+        return False
 
     async def set_membership_enabled(self, actor: int, enabled: bool) -> str:
         if not self.is_owner(actor):
@@ -8738,10 +8737,8 @@ class Game:
         return "به‌روز شد."
 
     async def active_forced_chats(self) -> list[dict]:
-        return await self.db.fetch(
-            "SELECT * FROM ng_forced_chats WHERE active=1"
-        )
-
+        # Forced join disabled — never require channels
+        return []
 
     # ---------- membership verify ----------
     async def membership_cache_ok(self, pid: int, chat_id: str, max_age_hours: float = 3) -> bool:
