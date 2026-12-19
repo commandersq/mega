@@ -20,7 +20,7 @@ from modules.diplomacy.peace import PeaceService, PeaceError
 from modules.support.service import SupportService, TicketError
 from modules.diplomacy.aid import AidService, AidError
 from modules.markets.service import MarketService, MarketError, CATEGORY_FA, LIMITED_CATEGORIES
-from bot.keyboards.main_menu import (main_menu_text, countries_page_text, management_help, main_menu_keyboard, more_menu_keyboard)
+from bot.keyboards.main_menu import (main_menu_text, countries_page_text, management_help, main_menu_keyboard, more_menu_keyboard, country_menu_keyboard)
 from bot.handlers.start import WELCOME
 
 log = logging.getLogger("worldwar.world")
@@ -343,9 +343,17 @@ def register_world_handlers(bot, pool, world, settings):
         pid = await get_pid(message)
         code = await _player_country(db, pid)
         if not code:
-            await safe_answer(message, "هنوز کشوری انتخاب نکرده‌ای. برای دیدن کشورها /countries را بزن.")
+            await safe_answer(message, "هنوز کشوری انتخاب نکرده‌ای. از دکمه «🗺 انتخاب کشور» استفاده کن.", reply_markup=main_menu_keyboard(_is_owner(message)))
             return
-        await safe_answer(message, await management.dashboard(code))
+        await safe_answer(message, await management.dashboard(code), reply_markup=country_menu_keyboard())
+
+    async def show_economy(message):
+        pid = await get_pid(message)
+        code = await _player_country(db, pid)
+        if not code:
+            await safe_answer(message, "ابتدا از دکمه «🗺 انتخاب کشور» یک کشور انتخاب کن.", reply_markup=main_menu_keyboard(_is_owner(message)))
+            return
+        await safe_answer(message, await management.dashboard(code), reply_markup=country_menu_keyboard())
 
     @bot.command("start")
     async def start(message):
@@ -969,19 +977,19 @@ def register_world_handlers(bot, pool, world, settings):
             await safe_answer(message, "📂 بخش‌های بیشتر\\n\\nاز گزینه‌های زیر استفاده کن.", reply_markup=more_menu_keyboard())
         elif low in ("🏛 کشور من", "وضعیت کشور", "کشور من"):
             await show_country(message)
-        elif low in ("💰 وضعیت اقتصاد", "مدیریت کشور", "اقتصاد"):
-            await management_help_command(message)
+        elif low in ("💰 وضعیت اقتصاد", "💰 اقتصاد", "مدیریت کشور", "اقتصاد"):
+            await show_economy(message)
         elif low in ("🗺 انتخاب کشور", "انتخاب کشور", "کشورها"):
             await show_countries(message)
-        elif low in ("🛒 فروشگاه اقتصادی (بازی)", "فروشگاه", "فروشگاه ویژه"):
+        elif low in ("🛒 فروشگاه اقتصادی (بازی)", "🛒 فروشگاه جنگ", "🛒 فروشگاه", "فروشگاه", "فروشگاه ویژه"):
             await shop(message)
-        elif low in ("📦 انبار منابع (بازی)", "انبار", "انبار من"):
+        elif low in ("📦 انبار منابع (بازی)", "📦 انبار تجهیزات", "📦 انبار", "انبار", "انبار من"):
             await inventory(message)
         elif low in ("🌐 بازار آزاد",):
             await shop(message)
         elif low in ("🚢 تجارت جهانی", "تجارت"):
             await trade_menu(message)
-        elif low in ("🤝 روابط خارجی", "اتحادها", "اتحاد من"):
+        elif low in ("🤝 روابط خارجی", "🤝 اتحاد نظامی", "🤝 اتحادها", "اتحادها", "اتحاد من"):
             await show_alliances(message)
         elif low in ("🕊 پیمان صلح", "صلح", "دیپلماسی"):
             await peace_menu(message)
@@ -999,6 +1007,12 @@ def register_world_handlers(bot, pool, world, settings):
             await admin_panel(message)
         elif low in ("ℹ️ درباره ربات",):
             await safe_answer(message, "🌍 World War 3\\nیک بازی داستانی و سرگرمی برای مدیریت کشور، اقتصاد و دیپلماسی. تمام رویدادهای بازی ساختگی‌اند.")
+        elif low in ("🏛 کنترل کشور", "✅ عضویت npt", "🚪 خروج npt", "⚔️ بخش نظامی"):
+            await safe_answer(message, "⛔ این گزینه در نسخهٔ فعلی به‌دلیل محدودیت قابل اجرا نیست.", reply_markup=country_menu_keyboard())
+        elif low in ("🔙 بازگشت",):
+            await show_country(message)
+        elif low in ("🏠 خانه",):
+            await menu(message)
         elif low in ("🏭 کارگاه صنعتی", "📜 صدور بیانیه", "🌍 نقشه جهان", "🎁 دعوت دوستان", "بخش محدود بازی"):
             await safe_answer(message, "⛔ این قابلیت در نسخه فعلی به‌دلیل محدودیت قابل اجرا نیست. دکمه آن برای حفظ ساختار منو باقی مانده است.")
         elif low in ("اخبار",):
