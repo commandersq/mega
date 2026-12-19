@@ -805,6 +805,78 @@ class Game:
             self._bots_by_platform[str(platform).lower()] = bot
             self._bot_ref = bot
 
+    async def notify_platform_players(self, platform: str, text: str) -> int:
+        """Send a private notice only to players belonging to one platform."""
+        from bot.platform_ids import decode_pid, platform_name
+        wanted = str(platform or "").strip().lower()
+        bots = getattr(self, "_bots_by_platform", {}) or {}
+        bot = bots.get(wanted)
+        if wanted == "splus" and not bot:
+            bot = bots.get("soroush")
+        if not bot or not hasattr(bot, "send_message"):
+            log.error("platform DM skipped: bot unavailable platform=%s", wanted)
+            return 0
+        body = str(text or "")[:3500]
+        if not body:
+            return 0
+        try:
+            rows = await self.db.fetch("SELECT player_id FROM ng_players")
+        except Exception:
+            log.exception("notify_platform_players fetch platform=%s", wanted)
+            return 0
+        sent = 0
+        for row in rows or []:
+            try:
+                pid = int(row["player_id"])
+                code, external = decode_pid(pid)
+                if platform_name(code) != wanted:
+                    continue
+                await bot.send_message(int(external), body)
+                sent += 1
+            except Exception:
+                log.exception("platform DM failed platform=%s pid=%s", wanted, row.get("player_id"))
+        return sent
+
+    async def notify_platform_staff(self, platform: str, text: str) -> int:
+        """Send a private log only to owners/staff registered on the given platform."""
+        from bot.platform_ids import decode_pid, platform_name, all_config_owner_pids
+        wanted = str(platform or "").strip().lower()
+        targets = set()
+        try:
+            targets.update(int(x) for x in await self.all_owner_ids() if x)
+        except Exception:
+            pass
+        try:
+            targets.update(int(x) for x in all_config_owner_pids() if x)
+        except Exception:
+            pass
+        try:
+            targets.update(int(x) for x in (getattr(self, "_extra_owner_ids", None) or set()) if x)
+        except Exception:
+            pass
+        try:
+            rows = await self.db.fetch("SELECT player_id FROM ng_staff WHERE COALESCE(active,1)=1")
+            targets.update(int(r["player_id"]) for r in rows or [] if r.get("player_id"))
+        except Exception:
+            log.exception("notify_platform_staff staff list")
+        bots = getattr(self, "_bots_by_platform", {}) or {}
+        bot = bots.get(wanted) or (bots.get("soroush") if wanted == "splus" else None)
+        if not bot or not hasattr(bot, "send_message"):
+            log.error("platform staff DM skipped: bot unavailable platform=%s", wanted)
+            return 0
+        body = str(text or "")[:3500]
+        sent = 0
+        for pid in targets:
+            try:
+                code, external = decode_pid(pid)
+                if platform_name(code) != wanted:
+                    continue
+                await bot.send_message(int(external), body)
+                sent += 1
+            except Exception:
+                log.exception("platform staff DM failed platform=%s pid=%s", wanted, pid)
+        return sent
+
     async def deliver_to_player(self, pid: int, text: str, reply_markup=None) -> bool:
         try:
             from bot.platform_ids import decode_pid, platform_name, RUBIKA_IDENTITY_BASE
@@ -875,6 +947,10 @@ class Game:
         if not bot:
             log.error("statement delivery skipped: no bot for platform=%s player_id=%s", platform, player_id)
             return False
+        if platform == "splus":
+            sent = await self.notify_platform_players("splus", text)
+            log.info("statement delivered by Soroush PVs sent=%s player_id=%s", sent, player_id)
+            return sent > 0
         try:
             # Deliberately do not fall back to global/main/log destinations:
             # each platform must use its own /owner -> chat group setting.
@@ -912,6 +988,11 @@ class Game:
                 dest = await self.get_platform_channel(plat, "log")
             except Exception:
                 dest = None
+            if plat == "splus":
+                # Soroush logs are private-only; never use its configured group or
+                # the global fallback. Staff DMs are handled by announce_staff /
+                # broadcast_log so other platforms keep their existing routes.
+                continue
             if not dest:
                 try:
                     dest = await self.get_log_group()
@@ -956,8 +1037,17 @@ class Game:
                 targets.add(int(r["player_id"]))
         except Exception:
             log.exception("announce_staff staff list")
+        # Soroush staff receive logs only through their own private bot inbox.
+        try:
+            await self.notify_platform_staff("splus", body)
+        except Exception:
+            log.exception("announce_staff Soroush private delivery")
         for tid in targets:
             try:
+                from bot.platform_ids import decode_pid, platform_name
+                code, _external = decode_pid(int(tid))
+                if platform_name(code) == "splus":
+                    continue
                 await self.deliver_to_player(int(tid), body)
             except Exception:
                 log.exception("announce_staff dm %s", tid)
@@ -6682,6 +6772,7 @@ class Game:
                 await self.announce_staff(body, also_log_group=True)
             else:
                 await self.deliver_to_log_group(body)
+                await self.notify_platform_staff("splus", body)
         except Exception:
             log.exception("broadcast_log deliver kind=%s", kind)
 
@@ -10571,6 +10662,8 @@ class Game:
         )
         await self.broadcast_log("statement", text)
         await self.log_activity("group_pin_statement", text, UN_CODE, actor)
+        # Soroush statement announcements are delivered privately to Soroush players
+        # by broadcast_log; keep the per-player activity records for inbox history.
         players = await self.db.fetch("SELECT player_id FROM ng_players")
         for pl in players:
             await self.log_activity("dm_notice", text, player_id=int(pl["player_id"]))
