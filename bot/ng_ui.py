@@ -1275,6 +1275,7 @@ def register_handlers(bot, app_ctx: dict):
                     [("🕊 دیپلماسی", "ng:o:hub:diplo"), ("⚔️ جنگ", "ng:o:hub:wars")],
                     [("⚙️ تنظیمات", "ng:o:hub:settings"), ("📋 گزارش‌ها", "ng:o:hub:logs")],
                     [("🎫 تیکت‌ها", "ng:otix"), ("🔍 جستجوی بن", "ng:obansearch")],
+                    [("📦 سفارش‌های پولی", "ng:pshop:olist:pending:0")],
                     [("🚪 اخراج همه از NPT", "ng:oknpt")],
                         [("♻️ ریست جهان", "ng:oreset")],
                 ]

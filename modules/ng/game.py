@@ -84,7 +84,12 @@ class Game:
         self.donations = DonationService(self)
         self.hacker = HackerService(self)
         self.channel_rewards = ChannelRewards(self)
-        self.paid_shop = None  # removed: wallet paid shop
+        try:
+            from modules.ng.paid_shop import PaidShopService
+            self.paid_shop = PaidShopService(self)
+        except Exception:
+            log.exception('paid_shop init')
+            self.paid_shop = None
 
     # ---------- bootstrap ----------
     async def bootstrap(self) -> None:
@@ -243,6 +248,33 @@ class Game:
             log.exception("destroy snapshots table")
         await self._seed_catalog()
         await self._seed_countries()
+        try:
+            await self.db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS ng_cart (
+                    player_id BIGINT NOT NULL,
+                    item_code TEXT NOT NULL,
+                    quantity REAL NOT NULL DEFAULT 0,
+                    PRIMARY KEY (player_id, item_code)
+                )
+                """
+            )
+            await self.db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS ng_market (
+                    id INTEGER PRIMARY KEY,
+                    seller_country TEXT NOT NULL,
+                    item_code TEXT NOT NULL,
+                    quantity REAL NOT NULL,
+                    unit_price REAL NOT NULL,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+        except Exception:
+            log.exception("ensure cart/market tables")
+
         try:
             await special.ensure_personalized_countries(self.db)
         except Exception:
