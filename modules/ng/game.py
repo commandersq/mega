@@ -742,104 +742,140 @@ class Game:
             out.append(self.group_id)
         return out
 
+
+    def register_platform_bot(self, platform: str, bot) -> None:
+        if not hasattr(self, "_bots_by_platform") or self._bots_by_platform is None:
+            self._bots_by_platform = {}
+        if platform and bot is not None:
+            self._bots_by_platform[str(platform).lower()] = bot
+            self._bot_ref = bot
+
+    async def deliver_to_player(self, pid: int, text: str, reply_markup=None) -> bool:
+        try:
+            from bot.platform_ids import decode_pid, platform_name
+            code, external = decode_pid(int(pid))
+            plat = platform_name(code)
+        except Exception:
+            external = int(pid)
+            plat = None
+        bots = getattr(self, "_bots_by_platform", {}) or {}
+        bot = bots.get(plat) if plat else None
+        if bot is None:
+            bot = getattr(self, "_bot_ref", None) or getattr(self, "bot", None)
+        if not bot or not hasattr(bot, "send_message"):
+            return False
+        body = str(text)[:3500]
+        try:
+            if reply_markup is not None:
+                try:
+                    await bot.send_message(int(external), body, reply_markup=reply_markup)
+                    return True
+                except TypeError:
+                    pass
+            await bot.send_message(int(external), body)
+            return True
+        except Exception:
+            log.exception("deliver_to_player %s", pid)
+            return False
+
+    async def deliver_to_log_group(self, text: str) -> bool:
+        bots = getattr(self, "_bots_by_platform", {}) or {}
+        bot = bots.get("bale") or getattr(self, "_bot_ref", None)
+        if bot is None:
+            for b in bots.values():
+                bot = b
+                break
+        if not bot or not hasattr(bot, "send_message"):
+            return False
+        dest = None
+        try:
+            dest = await self.get_log_group()
+        except Exception:
+            dest = None
+        dest = (str(dest).strip() if dest else "") or "@tarikhcheww3"
+        if "warworld3" in dest.lower().replace("@", ""):
+            dest = "@tarikhcheww3"
+        try:
+            await bot.send_message(dest, str(text)[:3500])
+            return True
+        except Exception:
+            log.exception("deliver_to_log_group %s", dest)
+            return False
+
+    async def announce_staff(self, text: str, *, also_log_group: bool = True) -> None:
+        body = str(text)[:3500]
+        if also_log_group:
+            try:
+                await self.deliver_to_log_group(body)
+            except Exception:
+                log.exception("announce_staff log group")
+        targets = set()
+        try:
+            for oid in await self.all_owner_ids():
+                if oid:
+                    targets.add(int(oid))
+        except Exception:
+            pass
+        try:
+            for x in (getattr(self, "_extra_owner_ids", None) or set()):
+                targets.add(int(x))
+        except Exception:
+            pass
+        if getattr(self, "owner_id", None):
+            targets.add(int(self.owner_id))
+        try:
+            rows = await self.db.fetch(
+                "SELECT player_id FROM ng_staff WHERE COALESCE(active,1)=1"
+            )
+            for r in rows or []:
+                targets.add(int(r["player_id"]))
+        except Exception:
+            log.exception("announce_staff staff list")
+        for tid in targets:
+            try:
+                await self.deliver_to_player(int(tid), body)
+            except Exception:
+                log.exception("announce_staff dm %s", tid)
+
     async def notify_new_player_signup(self, pid: int, username=None, display=None) -> None:
-        """Public groups get a short congrats; staff get full train details in PV."""
+        """Public log + staff PV on new signup."""
         pid = int(pid)
         uname = (username or "").strip().lstrip("@")
         dname = (display or "").strip() or uname or str(pid)
-        nl = chr(10)
-        # Groups: short public message only
+        try:
+            from bot.platform_ids import decode_pid
+            _, ext = decode_pid(pid)
+        except Exception:
+            ext = pid
         public_text = "تبریک یک بازیکن جدید به جمع ما اضافه شد📢✨️"
-        # Staff private message
-        link_name = dname.replace("]", "").replace("[", "")
         staff_text = (
-            "---------" + nl
-            + "یک پلیر جدید در ربات ثبتنام کرد" + nl
-            + f"ایدی پلیر {'@' + uname if uname else '—'}" + nl
-            + f"ایدی عددی پلیر {pid} می‌باشد" + nl + nl
-            + "(برای اموزش دادن به او در گروه بنویس t1 یا T1 این فقط برای نمایش به بقیه اعضای گروهه که شما این مورد رو هندل می‌کنید)" + nl
-            + "برای ارسال درخواست آموزش به پلیر در پیوی ربات بنویس : t ایدی او یا ایدی عددی او" + nl
-            + f"مثال : t {pid}"
-            + (f" یا t @{uname}" if uname else "")
-            + nl + "--------" + nl + nl
-            + "تبریک یک بازیکن جدید به جمع ما اضافه شد🪅" + nl
-            + f"پیوی بازیکن : [{link_name}](uid:{pid})" + nl
-            + f"ایدی عددی بازیکن : {pid}" + nl
-            + "میتونی بهش درخواست T1 بدی" + nl
-            + f"مثال : t {pid}"
+            "---------\n"
+            "یک پلیر جدید در ربات ثبتنام کرد\n"
+            f"ایدی پلیر {'@' + uname if uname else '—'}\n"
+            f"ایدی عددی پلیر {ext}\n"
+            f"pid داخلی: {pid}\n"
+            "--------"
+        ).replace("\\n", "\n")
+        staff_text = (
+            "---------" + chr(10)
+            + "یک پلیر جدید در ربات ثبتنام کرد" + chr(10)
+            + f"ایدی پلیر {'@' + uname if uname else '—'}" + chr(10)
+            + f"ایدی عددی پلیر {ext}" + chr(10)
+            + f"pid داخلی: {pid}" + chr(10)
+            + "--------"
         )
         try:
             await self.log_activity("group_staff_alert", public_text, player_id=pid)
         except Exception:
             log.exception("new player activity")
-        bot = getattr(self, "_bot_ref", None) or getattr(self, "bot", None)
-        if not bot or not hasattr(bot, "send_message"):
-            return
-        # public groups: main + history/log
-        chats = []
         try:
-            main = await self.get_main_group()
-            if main:
-                chats.append(main)
+            await self.deliver_to_log_group(public_text)
         except Exception:
-            pass
+            log.exception("new player public")
         try:
-            lg = await self.get_log_group()
-            if lg:
-                chats.append(lg)
+            await self.announce_staff(staff_text, also_log_group=False)
         except Exception:
-            pass
-        for fallback in ("@warworld3", "@tarikhcheww3"):
-            if fallback not in chats:
-                chats.append(fallback)
-        seen = set()
-        for chat in chats:
-            key = str(chat).strip().lower()
-            if not key or key in seen:
-                continue
-            seen.add(key)
-            try:
-                await bot.send_message(chat, public_text)
-            except Exception:
-                log.exception("new player public chat=%s", chat)
-        # staff + owners private
-        dm_ids = set()
-        try:
-            for oid in await self.all_owner_ids():
-                if oid:
-                    dm_ids.add(int(oid))
-        except Exception:
-            log.exception("new player owner ids")
-        try:
-            adm = getattr(self, "admin_sys", None)
-            if adm and hasattr(adm, "list_staff"):
-                for s in await adm.list_staff() or []:
-                    try:
-                        if int(s.get("active") or 1) == 0:
-                            continue
-                    except Exception:
-                        pass
-                    try:
-                        dm_ids.add(int(s["player_id"]))
-                    except Exception:
-                        pass
-            else:
-                rows = await self.db.fetch(
-                    "SELECT player_id FROM ng_staff WHERE COALESCE(active,1)=1"
-                )
-                for r in rows or []:
-                    try:
-                        dm_ids.add(int(r["player_id"]))
-                    except Exception:
-                        pass
-        except Exception:
-            log.exception("new player staff list")
-        # do not DM the new player themselves as "staff notice" unless they are staff
-        for tid in dm_ids:
-            try:
-                await bot.send_message(int(tid), staff_text)
-            except Exception:
-                log.exception("new player staff dm %s", tid)
+            log.exception("new player staff")
 
     async def resolve_player_ref(self, token: str) -> dict | None:
         """Resolve @username or numeric id to player row."""
