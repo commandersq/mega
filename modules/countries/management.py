@@ -112,8 +112,7 @@ class CountryManagement:
         else:
             lines.append("  • خالی — با «انتصاب وزارت …» وزیر بگذارید")
         lines.append("")
-        lines.append("دستورات: مالیات X | مخارج X | سرمایه‌گذاری SECTOR AMT | انتصاب PORTFOLIO NAME | برکناری PORTFOLIO")
-        lines.append("بازگشت: منو")
+        lines.append("برای ادامهٔ مدیریت، از دکمه‌های زیر استفاده کنید.")
         return "\n".join(lines)
 
     async def set_tax_rate(self, country_code: str, rate: float, player_id: int | None = None) -> str:
