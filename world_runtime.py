@@ -8,6 +8,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from database.interface import Database
+from peyk import F
 from engine.world_engine import WorldEngine
 from engine.economy_engine import EconomyEngine
 from engine.ai_engine import AIEngine
@@ -330,9 +331,6 @@ def register_world_handlers(bot, pool, world, settings):
     async def get_pid(message):
         return (await _identity(pool, settings["platform"], message))[0]
 
-    country_button_map = {}
-    country_page_by_player = {}
-
     async def show_countries(message, page=0):
         pid = await get_pid(message)
         existing = await _player_country(db, pid)
@@ -352,16 +350,43 @@ def register_world_handlers(bot, pool, world, settings):
             LIMIT 40
             """
         )
-        country_button_map[pid] = {}
-        for country_row in rows:
-            flag = country_row.get("flag") or ""
-            name = country_row.get("name_fa") or country_row.get("name_en") or country_row.get("country_code")
-            country_button_map[pid][f"{flag} {name}".strip()[:60]] = country_row["country_code"]
         await safe_answer(
             message,
             countries_page_text(rows),
             reply_markup=countries_page_keyboard(rows),
         )
+
+    @bot.callback_query(F.data.startswith("ww:country:"))
+    async def country_picker_callback(query):
+        data = str(getattr(query, "data", "") or "")
+        code = data.removeprefix("ww:country:").strip().upper()
+        message = getattr(query, "message", None)
+        sender = getattr(query, "from_user", None)
+        external_id = str(getattr(sender, "id", "") or "")
+        if not code or message is None or not external_id:
+            await query.answer("درخواست انتخاب کشور نامعتبر است.", show_alert=True)
+            return
+        platform = settings["platform"]
+        row = await db.fetchrow(
+            "SELECT id FROM ww_player_identity WHERE platform=$1 AND external_id=$2",
+            (platform, external_id),
+        )
+        if not row:
+            await query.answer("ابتدا ربات را با دکمهٔ شروع فعال کنید.", show_alert=True)
+            return
+        pid = int(row["id"])
+        result = await _claim(pool, db, pid, code)
+        await query.answer("درخواست ثبت شد.")
+        await safe_answer(message, result, reply_markup=country_menu_keyboard() if result.startswith("✅") else main_menu_keyboard(_is_owner(message)))
+        if result.startswith("✅"):
+            await show_country(message)
+
+    @bot.callback_query(F.data == "ww:menu")
+    async def country_picker_back(query):
+        message = getattr(query, "message", None)
+        await query.answer()
+        if message is not None:
+            await safe_answer(message, main_menu_text(), reply_markup=main_menu_keyboard(_is_owner(message)))
 
     async def show_country(message):
         pid = await get_pid(message)
@@ -995,13 +1020,6 @@ def register_world_handlers(bot, pool, world, settings):
         if not text or text.startswith("/"):
             return
         low = text.lower()
-        pid_for_buttons = await get_pid(message)
-        selected_code = (country_button_map.get(pid_for_buttons) or {}).get(text)
-        if selected_code:
-            result = await _claim(pool, db, pid_for_buttons, selected_code)
-            await safe_answer(message, result)
-            await show_country(message)
-            return
         if low in ("منو", "بازگشت", "⬅️ بازگشت به منو"):
             await menu(message)
         elif low in ("📂 بخش‌های بیشتر",):

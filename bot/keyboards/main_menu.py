@@ -1,7 +1,7 @@
 """Cross-platform Persian game menus built with Peyk keyboards."""
 from __future__ import annotations
 
-from peyk.keyboard import ReplyButton, ReplyKeyboardBuilder
+from peyk.keyboard import InlineKeyboardBuilder, ReplyButton, ReplyKeyboardBuilder
 
 
 MAIN_MENU_ROWS = (
@@ -54,20 +54,22 @@ def country_menu_keyboard():
     return _reply_keyboard(COUNTRY_MENU_ROWS)
 
 def countries_page_keyboard(rows: list[dict]):
-    """Button-only country picker; only currently free normal countries appear."""
-    builder = ReplyKeyboardBuilder(resize_keyboard=True, is_persistent=True)
+    """Inline callback picker; selection is carried by a compact country code."""
+    builder = InlineKeyboardBuilder()
     pair = []
     for country in rows:
         flag = country.get("flag") or ""
         name = country.get("name_fa") or country.get("name_en") or country.get("country_code")
-        label = f"{flag} {name}".strip()[:60]
-        pair.append(ReplyButton(text=label))
+        code = str(country.get("country_code") or "").upper()
+        if not code:
+            continue
+        pair.append((f"{flag} {name}".strip()[:55], f"ww:country:{code}"))
         if len(pair) == 2:
-            builder.row(*pair, width=2)
+            builder.row(*(builder.button(text=label, callback_data=data) for label, data in pair), width=2)
             pair = []
     if pair:
-        builder.row(*pair, width=len(pair))
-    builder.row(ReplyButton(text="⬅️ بازگشت به منو"))
+        builder.row(*(builder.button(text=label, callback_data=data) for label, data in pair), width=len(pair))
+    builder.row(builder.button(text="⬅️ بازگشت به منو", callback_data="ww:menu"))
     return builder.as_markup()
 
 
