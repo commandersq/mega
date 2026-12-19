@@ -8682,6 +8682,12 @@ def register_handlers(bot, app_ctx: dict):
                     *([[("➕ افزودن @warworld3", "ng:oforce:adddefault")]] if str(plat) == "bale" else []),
                 ]
                 for c in chats:
+                    active = bool(int(c.get("active") or 0))
+                    toggle_label = (
+                        f"⏸ غیرفعال‌سازی #{c['id']}"
+                        if active else f"🟢 فعال‌سازی #{c['id']}"
+                    )
+                    rows.append([(toggle_label, f"ng:oforce:toggle:{c['id']}:{0 if active else 1}")])
                     label = f"🗑 حذف #{c['id']} {c.get('title') or c.get('chat_id')}"
                     rows.append([(label[:60], f"ng:oforce:del:{c['id']}")])
                 rows.append(back_row())
@@ -8727,6 +8733,17 @@ def register_handlers(bot, app_ctx: dict):
                     )
                     await out(msg)
                 except GameError as e:
+                    await out(f"❌ {e}")
+                return
+            if data.startswith("ng:oforce:toggle:"):
+                if not owner:
+                    await out("❌ فقط مالک")
+                    return
+                try:
+                    _, _, _, chat_pk, active_value = data.split(":")
+                    msg = await game.toggle_forced_chat(pid, int(chat_pk), bool(int(active_value)), plat)
+                    await out(msg)
+                except (GameError, ValueError) as e:
                     await out(f"❌ {e}")
                 return
             if data.startswith("ng:oforce:del:"):
