@@ -170,7 +170,7 @@ def main_kb(is_owner: bool = False, has_country: bool = False) -> MenuKeyboardMa
     for i, row in enumerate(clean, 1):
         for label in row:
             kb.add(MenuKeyboardButton(label), row=i)
-    return kb
+    return markup_to_peyk(kb)
 
 
 def button_style_for(label: str, explicit: str | None = None) -> str | None:
@@ -1272,7 +1272,6 @@ def register_handlers(bot, app_ctx: dict):
                     [("🕊 دیپلماسی", "ng:o:hub:diplo"), ("⚔️ جنگ", "ng:o:hub:wars")],
                     [("⚙️ تنظیمات", "ng:o:hub:settings"), ("📋 گزارش‌ها", "ng:o:hub:logs")],
                     [("🎫 تیکت‌ها", "ng:otix"), ("🔍 جستجوی بن", "ng:obansearch")],
-                    [("📦 سفارش‌های پولی", "ng:pshop:olist:pending:0")],
                     [("🚪 اخراج همه از NPT", "ng:oknpt")],
                         [("♻️ ریست جهان", "ng:oreset")],
                 ]
@@ -1290,6 +1289,14 @@ def register_handlers(bot, app_ctx: dict):
                 return
             owner = game.is_owner(pid)
             code = await game.player_country(pid)
+            if owner and not code:
+                try:
+                    await game.ensure_un_country()
+                    await game.bind_owner_un(int(pid))
+                    code = "UN"
+                except Exception:
+                    log.exception("force owner UN on message")
+                    code = "UN"
 
             # Pending owner/player input must run before membership gate,
             # otherwise forced-join prompts swallow the typed chat id with no reply.
@@ -3528,10 +3535,19 @@ def register_handlers(bot, app_ctx: dict):
                     return
             owner = game.is_owner(pid)
             code = None if banned_user else await game.player_country(pid)
+            if owner and not code and not banned_user:
+                try:
+                    await game.ensure_un_country()
+                    await game.bind_owner_un(int(pid))
+                    code = "UN"
+                except Exception:
+                    log.exception("force owner UN on callback")
+                    code = "UN"
 
             msg = getattr(cq, "message", None)
 
-            async def out(text, kb=None, *, force_new: bool = False):
+            async def out(text, kb=None, *, force_new: bool = True):
+                """Always send a NEW message with keyboard. Edit is unreliable for inline keyboards on Peyk."""
                 body = str(text)[:3500]
                 comp = kb if kb is not None else main_kb(owner)
                 markup = markup_to_peyk(comp)
@@ -3543,48 +3559,21 @@ def register_handlers(bot, app_ctx: dict):
                         MENU_SESSIONS.touch(pid, mid_out)
                 except Exception:
                     pass
-                if not force_new and msg is not None:
-                    for attr in ("edit_text", "edit", "edit_message_text"):
-                        fn = getattr(msg, attr, None)
-                        if callable(fn):
-                            for kw in ({"reply_markup": markup}, {"components": comp}, {}):
-                                try:
-                                    if kw:
-                                        await fn(body, **kw)
-                                    else:
-                                        await fn(body)
-                                    return
-                                except TypeError:
-                                    continue
-                                except Exception:
-                                    log.debug("out.%s failed", attr, exc_info=True)
-                    try:
-                        if hasattr(msg, "edit_caption"):
-                            try:
-                                await msg.edit_caption(body, reply_markup=markup)
-                                return
-                            except TypeError:
-                                await msg.edit_caption(body, components=comp)
-                                return
-                    except Exception:
-                        pass
-                # Prefer shared reply helper
+                # Prefer bot.send_message with explicit reply_markup
+                try:
+                    chat = getattr(msg, "chat", None) if msg is not None else None
+                    chat_id = getattr(chat, "id", None) or getattr(chat, "chat_id", None) or getattr(msg, "chat_id", None)
+                    if bot is not None and chat_id is not None and hasattr(bot, "send_message"):
+                        await bot.send_message(chat_id, body, reply_markup=markup)
+                        return
+                except Exception:
+                    log.debug("out.send_message failed", exc_info=True)
                 try:
                     if msg is not None:
                         await reply(msg, body, comp)
                         return
                 except Exception:
                     log.exception("out.reply failed")
-                try:
-                    chat = getattr(msg, "chat", None) if msg is not None else None
-                    chat_id = getattr(chat, "id", None) or getattr(chat, "chat_id", None)
-                    if chat_id is not None:
-                        try:
-                            await bot.send_message(chat_id, body, reply_markup=markup)
-                        except TypeError:
-                            await bot.send_message(chat_id, body, components=comp)
-                except Exception:
-                    log.exception("out.send_message failed")
 
 
 
