@@ -909,6 +909,9 @@ class ChannelRewards:
                 platform = platform_name(decode_pid(int(owner_pid))[0])
             except Exception:
                 platform = None
+        platform = str(platform or "").strip().lower()
+        if platform == "soroush":
+            platform = "splus"
         ch = await self.resolve_announce_channel(bot, channel, platform=platform)
         rid = await self._next_id("ng_channel_raffles")
         now = self._now()
