@@ -3194,6 +3194,12 @@ def register_handlers(bot, app_ctx: dict):
                         pid = int(fr.get("id") or fr.get("user_id"))
                 except Exception:
                     pid = None
+            if pid:
+                try:
+                    plat = (app_ctx.get("platform") or (app_ctx.get("settings") or {}).get("platform") or "bale")
+                    pid = encode_pid(plat, pid)
+                except Exception:
+                    log.exception("encode_pid callback")
             if not pid or not data:
                 log.warning(
                     "callback ignored pid=%s data=%r cq_type=%s",

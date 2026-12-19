@@ -4397,16 +4397,10 @@ class Game:
             return True
         if pid in getattr(self, "_extra_owner_ids", set()):
             return True
-        # Fallback: config OWNER_IDS (multi-platform)
+        # Fallback: platform-namespaced OWNER_IDS
         try:
-            import config as _cfg
-            ids = getattr(_cfg, "OWNER_IDS", {}) or {}
-            for raw in ids.values():
-                s = str(raw or "").strip()
-                if s.isdigit() and int(s) == pid:
-                    return True
-            oid = getattr(_cfg, "OWNER_ID", None)
-            if oid is not None and int(oid) == pid:
+            from bot.platform_ids import all_config_owner_pids
+            if pid in all_config_owner_pids():
                 return True
         except Exception:
             pass

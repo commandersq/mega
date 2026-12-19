@@ -251,19 +251,24 @@ async def bootstrap_world(pool):
     except Exception:
         log.exception("resolve owner_id")
         owner_id = 0
-    game = Game(db, owner_id=owner_id)
-    # Extra platform owners
+    from bot.platform_ids import encode_pid, all_config_owner_pids
+    # Namespace primary owner as bale (legacy config OWNER_ID)
+    primary = encode_pid("bale", owner_id) if owner_id else 0
+    # Prefer platform-specific primary from OWNER_IDS.bale if present
     try:
         import config as _cfg
-        ids = getattr(_cfg, "OWNER_IDS", {}) or {}
-        extra = set()
-        for raw in ids.values():
-            s = str(raw or "").strip()
-            if s.isdigit() and int(s) > 0:
-                extra.add(int(s))
-        if owner_id:
-            extra.discard(int(owner_id))
-        game._extra_owner_ids = extra
+        bale_oid = str((getattr(_cfg, "OWNER_IDS", {}) or {}).get("bale") or "").strip()
+        if bale_oid.isdigit():
+            primary = encode_pid("bale", int(bale_oid))
+    except Exception:
+        pass
+    game = Game(db, owner_id=primary)
+    try:
+        all_owners = all_config_owner_pids()
+        if primary:
+            all_owners.discard(int(primary))
+        game._extra_owner_ids = set(all_owners)
+        log.info("owners primary=%s extra=%s", primary, game._extra_owner_ids)
     except Exception:
         log.exception("extra owner ids")
     try:
@@ -271,16 +276,12 @@ async def bootstrap_world(pool):
         log.info("NG Game bootstrap complete")
     except Exception:
         log.exception("NG Game bootstrap failed (non-fatal for legacy runtime)")
-    # Force-bind UN to every configured owner id
+    # Force-bind UN to every configured owner id (platform-namespaced)
     try:
-        import config as _cfg
-        owner_ids = set(getattr(game, "_extra_owner_ids", set()) or set())
+        from bot.platform_ids import all_config_owner_pids
+        owner_ids = set(all_config_owner_pids())
         if game.owner_id:
             owner_ids.add(int(game.owner_id))
-        for raw in (getattr(_cfg, "OWNER_IDS", {}) or {}).values():
-            s = str(raw or "").strip()
-            if s.isdigit():
-                owner_ids.add(int(s))
         for oid in owner_ids:
             try:
                 await game.ensure_un_country()
@@ -523,30 +524,24 @@ def register_world_handlers(bot, pool, world, settings):
     game = world.get("game")
     def _owner_msg(message):
         try:
+            from bot.platform_ids import encode_pid, all_config_owner_pids
             uid = getattr(getattr(message, "from_user", None), "id", None)
             if uid is None:
                 uid = getattr(message, "sender_id", None)
             if uid is None:
                 return False
-            uid = int(uid)
+            uid = encode_pid(settings.get("platform") or "bale", int(uid))
             if game is not None and game.is_owner(uid):
                 return True
-            if str(uid) == str(settings.get("owner_id") or ""):
+            if uid in all_config_owner_pids():
                 return True
-            try:
-                import config as _cfg
-                for raw in (getattr(_cfg, "OWNER_IDS", {}) or {}).values():
-                    if str(raw).strip() == str(uid):
-                        return True
-            except Exception:
-                pass
             return False
         except Exception:
             return False
     if game is not None:
         # Full reference UI (menus, callbacks, owner/staff) adapted for Peyk
         try:
-            register_ng_ui_handlers(bot, {"game": game, "settings": settings})
+            register_ng_ui_handlers(bot, {"game": game, "settings": settings, "platform": settings.get("platform")})
             log.info("Full NG UI registered for platform=%s", settings.get("platform"))
         except Exception:
             log.exception("register_ng_ui_handlers failed")
