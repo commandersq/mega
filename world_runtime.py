@@ -571,6 +571,21 @@ def register_world_handlers(bot, pool, world, settings):
 
     @bot.command("start")
     async def start(message):
+        # Prefer full NG UI (critical for Telegram where /start is command-only)
+        ng_handler = settings.get("_ng_on_message")
+        if callable(ng_handler):
+            try:
+                try:
+                    if not getattr(message, "text", None):
+                        message.text = "/start"
+                    if not getattr(message, "content", None):
+                        message.content = "/start"
+                except Exception:
+                    pass
+                await ng_handler(message)
+                return
+            except Exception:
+                log.exception("NG start delegate failed on %s", settings["platform"])
         try:
             pid, _, _ = await _identity(pool, settings["platform"], message, count_start=True)
             total = await db.fetchval("SELECT COUNT(*) FROM players WHERE is_active=1")
