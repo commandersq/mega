@@ -315,7 +315,7 @@ def ik(rows: list) -> InlineKeyboardMarkup:
             except Exception:
                 log.exception("ik button skip bad item=%r", item)
                 continue
-    return kb
+    return markup_to_peyk(kb)
 
 
 
@@ -446,41 +446,45 @@ async def reply(msg, text, kb=None):
     """Reply compatible with Bale (components=) and Peyk (reply_markup=)."""
     body = str(text)[:3500]
     markup = markup_to_peyk(kb) if kb is not None else None
-    # Peyk Message.answer / reply
-    for kwargs in (
-        {"reply_markup": markup},
-        {"components": kb},
-        {},
-    ):
-        for name in ("reply", "answer"):
-            fn = getattr(msg, name, None)
-            if not callable(fn):
-                continue
-            try:
-                if kwargs:
-                    await fn(body, **kwargs)
-                else:
-                    await fn(body)
-                return
-            except TypeError:
-                continue
-            except Exception:
-                log.debug("reply via %s failed", name, exc_info=True)
     bot = getattr(msg, "bot", None)
     chat = getattr(msg, "chat", None)
     chat_id = getattr(chat, "id", None) if chat is not None else getattr(msg, "chat_id", None)
+
+    # 1) Prefer bot.send_message with reply_markup (most reliable on Peyk)
     if bot is not None and chat_id is not None and hasattr(bot, "send_message"):
         try:
             await bot.send_message(chat_id, body, reply_markup=markup)
             return
+        except Exception:
+            log.debug("send_message reply_markup failed", exc_info=True)
+
+    # 2) Message.answer / reply with reply_markup
+    for name in ("answer", "reply"):
+        fn = getattr(msg, name, None)
+        if not callable(fn):
+            continue
+        try:
+            await fn(body, reply_markup=markup)
+            return
         except TypeError:
             try:
-                await bot.send_message(chat_id, body, components=kb)
+                await fn(body, components=kb)
+                return
+            except Exception:
+                log.debug("%s components failed", name, exc_info=True)
+        except Exception:
+            log.debug("%s reply_markup failed", name, exc_info=True)
+
+    # 3) Last resort: text only
+    for name in ("answer", "reply"):
+        fn = getattr(msg, name, None)
+        if callable(fn):
+            try:
+                await fn(body)
+                log.warning("sent text without keyboard")
                 return
             except Exception:
                 pass
-        except Exception:
-            log.exception("send_message fallback")
     log.error("reply failed completely")
 
 

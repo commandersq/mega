@@ -2,25 +2,13 @@
 from __future__ import annotations
 
 from bot.ui.menus_v4 import (
-    BTN_ALLY,
-    BTN_COUNTRY,
-    BTN_ECO,
-    BTN_GUIDE,
-    BTN_INV,
-    BTN_MIL,
-    BTN_MORE,
-    BTN_OWNER,
-    BTN_PICK,
-    BTN_SHOP,
-    BTN_TICKET,
-    BTN_WORLD,
     main_menu_text as ng_main_menu_text,
     main_rows,
     more_hub_rows,
     more_hub_text,
 )
 from bot.peyk_adapt import inline_markup_from_rows, reply_markup_from_rows
-from peyk.keyboard import InlineKeyboardBuilder
+from peyk.keyboard import InlineButton, InlineKeyboardBuilder
 
 
 def main_menu_text(has_country: bool = False, country_label: str | None = None) -> str:
@@ -32,7 +20,6 @@ def main_menu_keyboard(is_owner: bool = False):
 
 
 def more_menu_keyboard():
-    # Reply fallback; primary more hub uses inline in reference
     return reply_markup_from_rows([
         ["🤝 اتحادها", "🕊 پیمان صلح"],
         ["🛢 نفت و انرژی", "🏭 صنعت و کارگاه"],
@@ -78,18 +65,22 @@ def countries_page_keyboard(rows: list[dict], *, page: int = 0, pages: int = 1):
             continue
         pair.append((f"{flag} {name}".strip()[:55], f"ww:country:{code}"))
         if len(pair) == 2:
-            builder.row(*(builder.button(text=label, callback_data=data) for label, data in pair), width=2)
+            builder.row(
+                InlineButton(text=pair[0][0], callback_data=pair[0][1]),
+                InlineButton(text=pair[1][0], callback_data=pair[1][1]),
+                width=2,
+            )
             pair = []
     if pair:
-        builder.row(*(builder.button(text=label, callback_data=data) for label, data in pair), width=len(pair))
+        builder.row(InlineButton(text=pair[0][0], callback_data=pair[0][1]), width=1)
     nav = []
     if page > 0:
-        nav.append(builder.button(text="⬅️ قبلی", callback_data=f"ww:countries:{page - 1}"))
+        nav.append(InlineButton(text="⬅️ قبلی", callback_data=f"ww:countries:{page - 1}"))
     if page + 1 < pages:
-        nav.append(builder.button(text="بعدی ➡️", callback_data=f"ww:countries:{page + 1}"))
+        nav.append(InlineButton(text="بعدی ➡️", callback_data=f"ww:countries:{page + 1}"))
     if nav:
         builder.row(*nav, width=len(nav))
-    builder.row(builder.button(text="🏠 خانه", callback_data="ng:home"), width=1)
+    builder.row(InlineButton(text="🏠 خانه", callback_data="ng:home"), width=1)
     return builder.as_markup()
 
 

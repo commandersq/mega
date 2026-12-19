@@ -4395,9 +4395,22 @@ class Game:
             return False
         if self.owner_id and pid == int(self.owner_id):
             return True
-        # cache-less DB check is async — use sync flag filled by refresh; fallback query not available
-        # use in-memory set refreshed on ensure/add/remove
-        return pid in getattr(self, "_extra_owner_ids", set())
+        if pid in getattr(self, "_extra_owner_ids", set()):
+            return True
+        # Fallback: config OWNER_IDS (multi-platform)
+        try:
+            import config as _cfg
+            ids = getattr(_cfg, "OWNER_IDS", {}) or {}
+            for raw in ids.values():
+                s = str(raw or "").strip()
+                if s.isdigit() and int(s) == pid:
+                    return True
+            oid = getattr(_cfg, "OWNER_ID", None)
+            if oid is not None and int(oid) == pid:
+                return True
+        except Exception:
+            pass
+        return False
 
 
 

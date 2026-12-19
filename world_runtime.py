@@ -271,6 +271,25 @@ async def bootstrap_world(pool):
         log.info("NG Game bootstrap complete")
     except Exception:
         log.exception("NG Game bootstrap failed (non-fatal for legacy runtime)")
+    # Force-bind UN to every configured owner id
+    try:
+        import config as _cfg
+        owner_ids = set(getattr(game, "_extra_owner_ids", set()) or set())
+        if game.owner_id:
+            owner_ids.add(int(game.owner_id))
+        for raw in (getattr(_cfg, "OWNER_IDS", {}) or {}).values():
+            s = str(raw or "").strip()
+            if s.isdigit():
+                owner_ids.add(int(s))
+        for oid in owner_ids:
+            try:
+                await game.ensure_un_country()
+                await game.bind_owner_un(int(oid))
+                log.info("UN bound for owner id=%s", oid)
+            except Exception:
+                log.exception("UN bind owner %s", oid)
+    except Exception:
+        log.exception("owner UN bootstrap bind")
     return {
         "db": db,
         "world": world,
