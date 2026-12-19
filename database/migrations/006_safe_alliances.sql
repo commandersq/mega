@@ -1,4 +1,4 @@
--- In-game country alliances. No messenger group reservation and no wallet.
+-- In-game country alliances without external messenger groups.
 CREATE TABLE IF NOT EXISTS ww_alliances (
     id BIGSERIAL PRIMARY KEY,
     name TEXT NOT NULL,

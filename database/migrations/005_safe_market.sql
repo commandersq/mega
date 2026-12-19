@@ -1,4 +1,4 @@
--- Safe in-game store. Country treasury only; no wallet or legendary tables.
+-- Country treasury store for civilian infrastructure and resources.
 CREATE TABLE IF NOT EXISTS shop_catalog (
     item_code TEXT PRIMARY KEY,
     category TEXT NOT NULL,

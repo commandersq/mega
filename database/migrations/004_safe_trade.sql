@@ -1,4 +1,4 @@
--- Safe resource trade only. No weapons, legendary items, shop wallet or paid-store tables.
+-- Safe resource trading.
 CREATE TABLE IF NOT EXISTS inventory_items (
     country_code TEXT NOT NULL,
     item_code TEXT NOT NULL,

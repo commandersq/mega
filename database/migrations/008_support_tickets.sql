@@ -1,4 +1,4 @@
--- Cross-platform support tickets; no wallet or player cash tables.
+-- Cross-platform support tickets.
 CREATE TABLE IF NOT EXISTS ww_support_tickets (
     id BIGSERIAL PRIMARY KEY,
     platform TEXT NOT NULL,
