@@ -942,8 +942,8 @@ class Game:
 
         bots = getattr(self, "_bots_by_platform", {}) or {}
         bot = bots.get(platform)
-        if not bot and platform == "soroush":
-            bot = bots.get("splus")
+        if not bot and platform == "splus":
+            bot = bots.get("soroush")
         if not bot:
             log.error("statement delivery skipped: no bot for platform=%s player_id=%s", platform, player_id)
             return False
@@ -974,9 +974,11 @@ class Game:
         # Prefer platform bot if specified, else try each platform with its own log channel
         platforms = []
         if platform:
-            platforms = [str(platform).lower()]
+            requested = str(platform).lower()
+            platforms = ["splus" if requested == "soroush" else requested]
         else:
             platforms = list(bots.keys()) or ["bale"]
+            platforms = ["splus" if str(x).lower() == "soroush" else str(x).lower() for x in platforms]
         body = str(text)[:3500]
         ok = False
         for plat in platforms:
