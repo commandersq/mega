@@ -18,6 +18,7 @@ from modules.news.service import NewsService
 from modules.diplomacy.alliances import AllianceService, AllianceError
 from modules.diplomacy.peace import PeaceService, PeaceError
 from modules.support.service import SupportService, TicketError
+from modules.diplomacy.aid import AidService, AidError
 from modules.markets.service import MarketService, MarketError, CATEGORY_FA, LIMITED_CATEGORIES
 from bot.keyboards.main_menu import main_menu_text, countries_page_text, management_help
 from bot.handlers.start import WELCOME
@@ -203,10 +204,11 @@ async def bootstrap_world(pool):
     alliances = AllianceService(db)
     peace = PeaceService(db)
     support = SupportService(db)
+    aid = AidService(db)
     await market.ensure_seed()
     ai = AIEngine(db, world, management)
     ticker = WorldTicker(db, world, ai, market=market, interval_seconds=300)
-    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market, "news": news_service, "alliances": alliances, "peace": peace, "support": support, "ticker": ticker}
+    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market, "news": news_service, "alliances": alliances, "peace": peace, "support": support, "aid": aid, "ticker": ticker}
 
 
 async def _identity(pool, platform, message, *, count_start=False):
@@ -312,6 +314,7 @@ def register_world_handlers(bot, pool, world, settings):
     alliances = world["alliances"]
     peace = world["peace"]
     support = world["support"]
+    aid = world["aid"]
 
     def _external_id(message):
         user = getattr(message, "from_user", None)
@@ -735,6 +738,26 @@ def register_world_handlers(bot, pool, world, settings):
         except (TicketError, ValueError, IndexError) as exc:
             await safe_answer(message, f"❌ {exc}")
 
+    @bot.command("aid-money")
+    async def aid_money(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            await safe_answer(message, await aid.money(pid, country, parts[1], float(parts[2])))
+        except (AidError, ValueError, IndexError, TypeError) as exc:
+            await safe_answer(message, f"❌ {exc}")
+
+    @bot.command("aid-resource")
+    async def aid_resource(message):
+        pid = await get_pid(message)
+        country = await _player_country(db, pid)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            await safe_answer(message, await aid.resource(pid, country, parts[1], parts[2], float(parts[3])))
+        except (AidError, ValueError, IndexError, TypeError) as exc:
+            await safe_answer(message, f"❌ {exc}")
+
     @bot.command("peace")
     async def peace_menu(message):
         pid = await get_pid(message)
@@ -957,6 +980,22 @@ def register_world_handlers(bot, pool, world, settings):
             await show_alliances(message)
         elif low in ("صلح", "دیپلماسی"):
             await peace_menu(message)
+        elif low.startswith("کمک مالی "):
+            pid = await get_pid(message)
+            country = await _player_country(db, pid)
+            parts = text.split()
+            try:
+                await safe_answer(message, await aid.money(pid, country, parts[2], float(parts[3])))
+            except (AidError, ValueError, IndexError, TypeError) as exc:
+                await safe_answer(message, f"❌ {exc}")
+        elif low.startswith("کمک منابع "):
+            pid = await get_pid(message)
+            country = await _player_country(db, pid)
+            parts = text.split()
+            try:
+                await safe_answer(message, await aid.resource(pid, country, parts[2], parts[3], float(parts[4])))
+            except (AidError, ValueError, IndexError, TypeError) as exc:
+                await safe_answer(message, f"❌ {exc}")
         elif low in ("پشتیبانی", "تیکت"):
             await safe_answer(message, "🎫 پشتیبانی\nثبت درخواست: /ticket SUBJECT | MESSAGE\nدرخواست‌های من: /mytickets\nمشاهده: /ticket-view ID\nپاسخ: /ticket-reply ID TEXT")
         elif low.startswith("پیشنهاد صلح "):
