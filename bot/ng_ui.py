@@ -8997,6 +8997,14 @@ def register_handlers(bot, app_ctx: dict):
             return
         await on_callback(cq)
 
+    # Allow world_runtime command handlers to delegate (/start on Telegram)
+    try:
+        settings["_ng_on_message"] = _wrap_message
+        settings["_ng_on_callback"] = _wrap_callback
+        app_ctx["_ng_on_message"] = _wrap_message
+    except Exception:
+        pass
+
     is_peyk = hasattr(bot, "message") and hasattr(bot, "callback_query") and not hasattr(bot, "listen")
     bound = False
     if is_peyk:
@@ -9016,6 +9024,33 @@ def register_handlers(bot, app_ctx: dict):
             log.info("NG UI registered on Peyk bot platform=%s", plat_name)
         except Exception:
             log.exception("peyk decorator bind failed platform=%s", plat_name)
+        # Telegram routes /start to command handlers, not message — bind explicitly
+        for cmd in ("start", "menu", "help", "owner", "admin", "panel"):
+            try:
+                dec = getattr(bot, "command", None)
+                if not callable(dec):
+                    break
+                @bot.command(cmd)
+                async def _ng_cmd(message, _cmd=cmd):
+                    try:
+                        # Normalize text so NG router sees /start etc.
+                        if not getattr(message, "text", None):
+                            try:
+                                message.text = f"/{_cmd}"
+                            except Exception:
+                                pass
+                        if not getattr(message, "content", None):
+                            try:
+                                message.content = f"/{_cmd}"
+                            except Exception:
+                                pass
+                    except Exception:
+                        pass
+                    await _wrap_message(message)
+                bound = True
+                log.info("NG command bind /%s platform=%s", cmd, plat_name)
+            except Exception:
+                log.debug("command bind %s failed", cmd, exc_info=True)
         # Extra bind styles used by some Peyk platform backends
         for reg_name in ("on_message", "register_message_handler", "add_message_handler"):
             reg = getattr(bot, reg_name, None)

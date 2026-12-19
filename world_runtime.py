@@ -599,6 +599,18 @@ def register_world_handlers(bot, pool, world, settings):
 
     @bot.command("menu")
     async def menu(message):
+        ng_handler = settings.get("_ng_on_message")
+        if callable(ng_handler):
+            try:
+                try:
+                    message.text = "/start"
+                    message.content = "/start"
+                except Exception:
+                    pass
+                await ng_handler(message)
+                return
+            except Exception:
+                log.exception("NG menu delegate failed")
         await get_pid(message)
         await safe_answer(message, main_menu_text(), reply_markup=main_menu_keyboard(_is_owner(message)))
 
