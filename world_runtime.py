@@ -25,6 +25,7 @@ from bot.keyboards.main_menu import (main_menu_text, countries_page_text, manage
 from bot.handlers.start import WELCOME
 from modules.ng.game import Game
 from bot.ng_handlers import register_ng_handlers
+from bot.ng_ui import register_handlers as register_ng_ui_handlers
 
 log = logging.getLogger("worldwar.world")
 ROOT = Path(__file__).resolve().parent
@@ -524,11 +525,18 @@ def register_world_handlers(bot, pool, world, settings):
         except Exception:
             return False
     if game is not None:
+        # Full reference UI (menus, callbacks, owner/staff) adapted for Peyk
         try:
-            register_ng_handlers(bot, game, settings, is_owner_fn=_owner_msg)
-            log.info("NG handlers registered for platform=%s", settings.get("platform"))
+            register_ng_ui_handlers(bot, {"game": game, "settings": settings})
+            log.info("Full NG UI registered for platform=%s", settings.get("platform"))
         except Exception:
-            log.exception("register_ng_handlers failed")
+            log.exception("register_ng_ui_handlers failed")
+            # Fallback lightweight handlers
+            try:
+                register_ng_handlers(bot, game, settings, is_owner_fn=_owner_msg)
+                log.info("Fallback NG handlers registered for platform=%s", settings.get("platform"))
+            except Exception:
+                log.exception("register_ng_handlers failed")
     else:
         log.error("NG Game missing — reply buttons will be limited")
 
@@ -1158,14 +1166,9 @@ def register_world_handlers(bot, pool, world, settings):
         text = (getattr(message, "text", None) or "").strip()
         if not text or text.startswith("/"):
             return
-        # Prefer NG UI (reference menus). If it handles the label, stop.
-        ng_ui = getattr(bot, "_ng_ui", None)
-        if ng_ui is not None:
-            try:
-                if await ng_ui.handle_text(message, text):
-                    return
-            except Exception:
-                log.exception("ng_ui.handle_text")
+        # Full NG UI (bot/ng_ui.py) owns gameplay texts when game is loaded.
+        if world.get("game") is not None:
+            return
         low = text.lower()
         if low in ("منو", "بازگشت", "⬅️ بازگشت به منو"):
             await menu(message)
