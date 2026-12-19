@@ -804,6 +804,58 @@ async def _dm_user(bot, pid: int, text: str, kb=None) -> None:
         log.exception("dm_user %s", pid)
 
 
+
+PAGE_SIZE_CLAIM = 18  # keep well under platform 100-button limit
+
+
+async def build_claim_country_rows(game, pid: int, page: int = 0):
+    """Paginated free-country picker rows (max ~20 buttons/page)."""
+    countries = [
+        c for c in await game.list_countries()
+        if not game.is_hidden_country(c.get("country_code"), c)
+    ]
+    free = []
+    for c in countries:
+        if c.get("owner_player_id"):
+            continue
+        et = str(c.get("entity_type") or "country")
+        code = str(c.get("country_code") or "").upper()
+        if et in ("hacker", "special", "staff_hidden"):
+            continue
+        if code == "UN" or (code.startswith("UN") and code[2:].isdigit()):
+            continue
+        free.append(c)
+    # sort: normal countries first
+    free.sort(key=lambda x: (0 if str(x.get("entity_type") or "country") == "country" else 1, str(x.get("name_fa") or "")))
+    total = len(free)
+    pages = max(1, (total + PAGE_SIZE_CLAIM - 1) // PAGE_SIZE_CLAIM)
+    page = max(0, min(int(page), pages - 1))
+    chunk = free[page * PAGE_SIZE_CLAIM:(page + 1) * PAGE_SIZE_CLAIM]
+    rows = []
+    rows.append([(f"📄 صفحه {page+1}/{pages} — آزاد: {total}", "ng:noop")])
+    pair = []
+    for c in chunk:
+        et = str(c.get("entity_type") or "country")
+        prefix = "⬛ " if et == "group" else ""
+        label = f"{prefix}{c.get('flag') or ''} {c.get('name_fa') or c.get('country_code')}".strip()
+        pair.append((label[:40], f"ng:claim:{c['country_code']}"))
+        if len(pair) == 2:
+            rows.append(pair)
+            pair = []
+    if pair:
+        rows.append(pair)
+    nav = []
+    if page > 0:
+        nav.append(("⬅️ قبلی", f"ng:pickpage:{page-1}"))
+    if page + 1 < pages:
+        nav.append(("بعدی ➡️", f"ng:pickpage:{page+1}"))
+    if nav:
+        rows.append(nav)
+    rows.append([("🏠 خانه", "ng:home")])
+    return rows, page, pages, total
+
+
+
 def register_handlers(bot, app_ctx: dict):
 
 
@@ -2749,62 +2801,10 @@ def register_handlers(bot, app_ctx: dict):
                     if code:
                         await reply(message, "شما هم‌اکنون یک کشور/گروهک دارید.", main_kb(owner))
                         return
-                    countries = [
-                        c for c in await game.list_countries()
-                        if not game.is_hidden_country(c.get("country_code"), c)
-                    ]
-                    free_c = [
-                        c for c in countries
-                        if not c.get("owner_player_id")
-                        and str(c.get("entity_type") or "country") not in ("group", "hacker", "special")
-                    ]
-                    free_g = [
-                        c for c in countries
-                        if not c.get("owner_player_id")
-                        and str(c.get("entity_type") or "") == "group"
-                    ]
-                    rows = []
-                    if free_c:
-                        rows.append([("—— کشورها ——", "ng:noop")])
-                    for c in free_c[:40]:
-                        rows.append([(
-                            f"{c.get('flag') or ''} {c.get('name_fa') or c.get('country_code')}",
-                            f"ng:claim:{c['country_code']}",
-                        )])
-                    if free_g:
-                        rows.append([("—— گروهک‌ها ——", "ng:noop")])
-                        for c in free_g:
-                            if str(c.get("country_code") or "").upper() == HACKER_CODE:
-                                continue
-                            rows.append([(
-                                f"⬛ {c.get('name_fa') or c.get('country_code')}",
-                                f"ng:claim:{c['country_code']}",
-                            )])
-                    rows.append([("—— شخصی‌سازی‌شده ——", "ng:noop")])
-                    rows.append([(f"🎭 {HACKER_NAME_FA}", f"ng:claim:{HACKER_CODE}")])
-                    # other personalized countries (free or claimable by this player)
-                    try:
-                        for scode, smeta in PERSONALIZED.items():
-                            crow = await game.db.fetchrow(
-                                "SELECT owner_player_id, is_destroyed FROM ng_countries WHERE country_code=$1",
-                                (scode,),
-                            )
-                            owned = crow and crow.get("owner_player_id")
-                            destroyed = crow and int(crow.get("is_destroyed") or 0)
-                            if destroyed:
-                                continue
-                            flag = smeta.get("flag") or "🏷"
-                            name = smeta.get("name_fa") or scode
-                            if owned:
-                                rows.append([(f"{flag} {name} (دارای بازیکن)", "ng:noop")])
-                            else:
-                                rows.append([(f"{flag} {name}", f"ng:claim:{scode}")])
-                    except Exception:
-                        log.exception("personalized claim list")
-                    rows.append(back_row())
+                    rows, page, pages, total = await build_claim_country_rows(game, pid, 0)
                     await reply(
                         message,
-                        "🗺 انتخاب کنید:\nکشورها و گروهک‌های آزاد.\nگروهک‌ها عضو NPT نمی‌شوند.",
+                        f"🗺 انتخاب کشور\nآزاد: {total:,} | صفحه {page+1}/{pages}\nیک کشور را انتخاب کنید.",
                         ik(rows),
                     )
                 except Exception as e:
@@ -4639,6 +4639,25 @@ def register_handlers(bot, app_ctx: dict):
                     await out(f"❌ {e}")
                 return
 
+
+            if data.startswith("ng:pickpage:"):
+                try:
+                    page = int(str(data).split(":")[-1])
+                except Exception:
+                    page = 0
+                if code:
+                    await out("شما هم‌اکنون یک کشور دارید.", main_kb(owner))
+                    return
+                try:
+                    rows, page, pages, total = await build_claim_country_rows(game, pid, page)
+                    await out(
+                        f"🗺 انتخاب کشور\nآزاد: {total:,} | صفحه {page+1}/{pages}\nیک کشور را انتخاب کنید.",
+                        ik(rows),
+                    )
+                except Exception as e:
+                    log.exception("pickpage")
+                    await out(f"❌ خطا در فهرست کشورها: {e}", main_kb(owner))
+                return
 
             if data.startswith("ng:claim:"):
                 try:

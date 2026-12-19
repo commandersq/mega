@@ -563,6 +563,45 @@ class Game:
                 (int(self.owner_id), UN_CODE),
             )
 
+
+    async def bind_owner_un(self, pid: int) -> None:
+        """Attach UN to this owner id and sync ng_players.country_code."""
+        pid = int(pid)
+        if not self.is_owner(pid):
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        row = await self.db.fetchrow(
+            "SELECT owner_player_id FROM ng_countries WHERE country_code=$1", (UN_CODE,)
+        )
+        cur = (row or {}).get("owner_player_id")
+        # Reassign UN to this owner if free or held by another configured owner
+        extra = set(getattr(self, "_extra_owner_ids", set()) or set())
+        if self.owner_id:
+            extra.add(int(self.owner_id))
+        should = (not cur) or (int(cur) in extra) or (int(cur) == pid)
+        if should:
+            await self.db.execute(
+                """
+                UPDATE ng_countries
+                SET owner_player_id=$1, is_destroyed=0, name_fa='سازمان ملل', flag='🇺🇳'
+                WHERE country_code=$2
+                """,
+                (pid, UN_CODE),
+            )
+        p = await self.db.fetchrow("SELECT player_id, country_code FROM ng_players WHERE player_id=$1", (pid,))
+        if not p:
+            await self.db.execute(
+                "INSERT INTO ng_players (player_id, username, display_name, country_code, joined_at, last_seen_at) VALUES ($1,$2,$3,$4,$5,$5)",
+                (pid, "owner", "مالک", UN_CODE, now),
+            )
+        else:
+            other = p.get("country_code")
+            if not other or is_un_code(other):
+                await self.db.execute(
+                    "UPDATE ng_players SET country_code=$1 WHERE player_id=$2",
+                    (UN_CODE, pid),
+                )
+
     def starting_capital(self, code: str) -> float:
         """Initial treasury on first claim: random 500M–700M for every country."""
         return float(random.randint(500_000_000, 700_000_000))
@@ -955,18 +994,11 @@ class Game:
             except Exception:
                 log.exception("notify_new_player_signup")
         if self.is_owner(int(pid)):
-            if self.is_primary_owner(int(pid)):
+            try:
                 await self.ensure_un_country()
-            else:
-                try:
-                    er = await self.db.fetchrow(
-                        "SELECT un_code FROM ng_extra_owners WHERE player_id=$1 AND COALESCE(active,1)=1",
-                        (int(pid),),
-                    )
-                    if er:
-                        await self.ensure_owner_faction_country(int(pid), str(er["un_code"]))
-                except Exception:
-                    pass
+                await self.bind_owner_un(int(pid))
+            except Exception:
+                log.exception("owner un bind on touch")
         return await self.db.fetchrow("SELECT * FROM ng_players WHERE player_id=$1", (pid,))
 
     async def assert_not_banned(self, pid: int) -> None:
@@ -1071,24 +1103,20 @@ class Game:
         return code
 
     async def player_country(self, pid: int) -> Optional[str]:
-        if self.is_owner(int(pid)):
-            # bind UN faction country for any owner
-            if self.is_primary_owner(int(pid)):
-                await self.ensure_un_country()
-                return UN_CODE
-            # co-owner
+        pid = int(pid)
+        # First: normal resolution (real claimed country)
+        code = await self.resolve_country_for_player(pid, include_un_for_owner=False)
+        if code and not is_un_code(code):
+            return code
+        # Owners always control UN when they have no other country
+        if self.is_owner(pid):
             try:
-                row = await self.db.fetchrow(
-                    "SELECT un_code FROM ng_extra_owners WHERE player_id=$1 AND COALESCE(active,1)=1",
-                    (int(pid),),
-                )
-                if row:
-                    code = str(row["un_code"])
-                    await self.ensure_owner_faction_country(int(pid), code)
-                    return code
+                await self.ensure_un_country()
+                await self.bind_owner_un(pid)
             except Exception:
-                log.exception("co-owner country resolve")
-        return await self.resolve_country_for_player(pid, include_un_for_owner=False)
+                log.exception("bind_owner_un")
+            return UN_CODE
+        return code
 
     # ---------- claim ----------
     async def is_group(self, code: str | None) -> bool:
