@@ -20,7 +20,7 @@ from modules.diplomacy.peace import PeaceService, PeaceError
 from modules.support.service import SupportService, TicketError
 from modules.diplomacy.aid import AidService, AidError
 from modules.markets.service import MarketService, MarketError, CATEGORY_FA, LIMITED_CATEGORIES
-from bot.keyboards.main_menu import main_menu_text, countries_page_text, management_help
+from bot.keyboards.main_menu import (main_menu_text, countries_page_text, management_help, main_menu_keyboard, more_menu_keyboard)
 from bot.handlers.start import WELCOME
 
 log = logging.getLogger("worldwar.world")
@@ -282,7 +282,7 @@ async def _claim(pool, db, player_id, code):
 
 
 def register_world_handlers(bot, pool, world, settings):
-    async def safe_answer(message, body):
+    async def safe_answer(message, body, reply_markup=None):
         try:
             if settings["platform"] == "rubika":
                 chat = getattr(message, "chat", None)
@@ -294,9 +294,9 @@ def register_world_handlers(bot, pool, world, settings):
                     chat_id = raw_chat() if callable(raw_chat) else raw_chat
                 if chat_id is None:
                     raise ValueError("Rubika message has no chat id")
-                await bot.send_message(str(chat_id), str(body))
+                await bot.send_message(str(chat_id), str(body), reply_markup=reply_markup)
             else:
-                await message.answer(body)
+                await message.answer(body, reply_markup=reply_markup)
             return True
         except Exception as exc:
             log.warning(
@@ -354,7 +354,8 @@ def register_world_handlers(bot, pool, world, settings):
             total = await db.fetchval("SELECT COUNT(*) FROM players WHERE is_active=1")
             await safe_answer(message, 
                 WELCOME + "\n\n" + main_menu_text()
-                + f"\n\n🆔 شناسه بازیکن: {pid}\n👥 بازیکنان ثبت‌شده: {total}"
+                + f"\n\n🆔 شناسه بازیکن: {pid}\n👥 بازیکنان ثبت‌شده: {total}",
+                reply_markup=main_menu_keyboard(_is_owner(message)),
             )
         except Exception:
             log.exception("start failed on %s", settings["platform"])
@@ -379,7 +380,7 @@ def register_world_handlers(bot, pool, world, settings):
     @bot.command("menu")
     async def menu(message):
         await get_pid(message)
-        await safe_answer(message, main_menu_text())
+        await safe_answer(message, main_menu_text(), reply_markup=main_menu_keyboard(_is_owner(message)))
 
     @bot.command("countries")
     async def countries(message):
@@ -962,24 +963,46 @@ def register_world_handlers(bot, pool, world, settings):
         if not text or text.startswith("/"):
             return
         low = text.lower()
-        if low in ("منو", "بازگشت"):
+        if low in ("منو", "بازگشت", "⬅️ بازگشت به منو"):
             await menu(message)
-        elif low in ("کشور من", "وضعیت کشور"):
+        elif low in ("📂 بخش‌های بیشتر",):
+            await safe_answer(message, "📂 بخش‌های بیشتر\\n\\nاز گزینه‌های زیر استفاده کن.", reply_markup=more_menu_keyboard())
+        elif low in ("🏛 کشور من", "وضعیت کشور", "کشور من"):
             await show_country(message)
-        elif low in ("انتخاب کشور", "کشورها"):
-            await show_countries(message)
-        elif low in ("مدیریت کشور", "اقتصاد"):
+        elif low in ("💰 وضعیت اقتصاد", "مدیریت کشور", "اقتصاد"):
             await management_help_command(message)
+        elif low in ("🗺 انتخاب کشور", "انتخاب کشور", "کشورها"):
+            await show_countries(message)
+        elif low in ("🛒 فروشگاه اقتصادی (بازی)", "فروشگاه", "فروشگاه ویژه"):
+            await shop(message)
+        elif low in ("📦 انبار منابع (بازی)", "انبار", "انبار من"):
+            await inventory(message)
+        elif low in ("🌐 بازار آزاد",):
+            await shop(message)
+        elif low in ("🚢 تجارت جهانی", "تجارت"):
+            await trade_menu(message)
+        elif low in ("🤝 روابط خارجی", "اتحادها", "اتحاد من"):
+            await show_alliances(message)
+        elif low in ("🕊 پیمان صلح", "صلح", "دیپلماسی"):
+            await peace_menu(message)
+        elif low in ("📊 گزارش‌ها", "گزارش کشور", "گزارش اولیه"):
+            await report(message)
+        elif low in ("🎫 پشتیبانی", "پشتیبانی", "تیکت"):
+            await safe_answer(message, "🎫 پشتیبانی\\nثبت درخواست: /ticket SUBJECT | MESSAGE\\nدرخواست‌های من: /mytickets\\nمشاهده: /ticket-view ID\\nپاسخ: /ticket-reply ID TEXT")
+        elif low in ("⚙️ تنظیمات", "تنظیمات"):
+            await settings_command(message)
+        elif low in ("📖 راهنمای بازی", "راهنما"):
+            await help_command(message)
+        elif low in ("👤 پروفایل", "پروفایل"):
+            await profile(message)
+        elif low in ("🛡 پنل مدیریت",):
+            await admin_panel(message)
+        elif low in ("ℹ️ درباره ربات",):
+            await safe_answer(message, "🌍 World War 3\\nیک بازی داستانی و سرگرمی برای مدیریت کشور، اقتصاد و دیپلماسی. تمام رویدادهای بازی ساختگی‌اند.")
+        elif low in ("🏭 کارگاه صنعتی", "📜 صدور بیانیه", "🌍 نقشه جهان", "🎁 دعوت دوستان", "بخش محدود بازی"):
+            await safe_answer(message, "⛔ این قابلیت در نسخه فعلی به‌دلیل محدودیت قابل اجرا نیست. دکمه آن برای حفظ ساختار منو باقی مانده است.")
         elif low in ("اخبار",):
             await news(message)
-        elif low in ("تنظیمات",):
-            await settings_command(message)
-        elif low in ("گزارش کشور", "گزارش اولیه"):
-            await report(message)
-        elif low in ("روابط خارجی", "اتحادها"):
-            await show_alliances(message)
-        elif low in ("صلح", "دیپلماسی"):
-            await peace_menu(message)
         elif low.startswith("کمک مالی "):
             pid = await get_pid(message)
             country = await _player_country(db, pid)

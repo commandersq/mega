@@ -1,6 +1,9 @@
-"""Start / help command helpers (imported by bot.main)."""
+"""Original Persian welcome message for World War."""
 WELCOME = (
-    "WORLD WAR — geopolitical simulation\n"
-    "World starts at 2020-01-01.\n"
-    "Commands: /start /status"
+    "🌍 به Worldwar 3 خوش آمدید!\n\n"
+    "⚔️ فرمانده، آماده‌ای وارد میدان رقابت بشی؟\n\n"
+    "🏛 کشور خودت رو مدیریت کن، اقتصاد رو گسترش بده، با سایر کشورها متحد شو و برای رسیدن به قدرت بجنگ!\n\n"
+    "🔥 سرنوشت جهان در دستان توئه؛ از همین لحظه تاریخ رو بساز!\n\n"
+    "👇 برای شروع، یکی از گزینه‌های زیر رو انتخاب کن.\n\n"
+    "✨️تمامی حقوق این ربات متعلق به استدیو دارکنایت میباشد✨️"
 )
