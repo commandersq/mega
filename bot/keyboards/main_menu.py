@@ -53,6 +53,29 @@ def more_menu_keyboard():
 def country_menu_keyboard():
     return _reply_keyboard(COUNTRY_MENU_ROWS)
 
+def countries_page_keyboard(rows: list[dict], page: int, total_pages: int):
+    builder = ReplyKeyboardBuilder(resize_keyboard=True, is_persistent=True)
+    pair = []
+    for country in rows:
+        flag = country.get("flag") or ""
+        name = country.get("name_fa") or country.get("name_en") or country.get("country_code")
+        label = f"{flag} {name}".strip()[:60]
+        pair.append(ReplyButton(text=label))
+        if len(pair) == 2:
+            builder.row(*pair, width=2)
+            pair = []
+    if pair:
+        builder.row(*pair, width=len(pair))
+    nav = []
+    if page > 0:
+        nav.append(ReplyButton(text="⬅️ صفحه قبل"))
+    if page + 1 < total_pages:
+        nav.append(ReplyButton(text="➡️ صفحه بعد"))
+    if nav:
+        builder.row(*nav, width=len(nav))
+    builder.row(ReplyButton(text="🏠 خانه"))
+    return builder.as_markup()
+
 
 def main_menu_text() -> str:
     return (
@@ -69,7 +92,7 @@ def main_menu_text() -> str:
 def countries_page_text(rows: list[dict], page: int, per_page: int = 10) -> str:
     start = page * per_page
     chunk = rows[start : start + per_page]
-    lines = [f"🌍 انتخاب کشور (صفحه {page + 1})", "برای انتخاب کشور از دستور /claim CODE استفاده کن؛ نمونه: /claim IR", ""]
+    lines = [f"🌍 انتخاب کشور (صفحه {page + 1})", "برای انتخاب، روی دکمهٔ نام کشور بزنید.", ""]
     for r in chunk:
         flag = r.get("flag") or ""
         name = r.get("name_fa") or r.get("name_en") or r.get("country_code")
@@ -77,7 +100,7 @@ def countries_page_text(rows: list[dict], page: int, per_page: int = 10) -> str:
         status = "❌ گرفته‌شده" if r.get("owner_player_id") else "✅ آزاد"
         lines.append(f"{flag} {name} ({code}) — {status}")
     total_pages = max(1, (len(rows) + per_page - 1) // per_page)
-    lines.extend(["", f"صفحه {page + 1}/{total_pages} — /countries {page + 2} برای صفحه بعد", "بازگشت: دکمه منو"])
+    lines.extend(["", f"صفحه {page + 1}/{total_pages}", "برای بازگشت از دکمهٔ خانه استفاده کنید."])
     return "\n".join(lines)
 
 
