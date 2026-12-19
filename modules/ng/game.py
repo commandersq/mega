@@ -8893,22 +8893,26 @@ class Game:
         return "✅ حالت تست خاموش شد. موجودی واقعی از Snapshot بازیابی شد."
 
     # ---------- forced membership ----------
-    async def membership_enabled(self) -> bool:
-        # Forced join disabled in this deployment
-        return False
+    async def membership_enabled(self, platform: str = 'bale') -> bool:
+        row = await self.db.fetchrow('SELECT force_enabled FROM ng_membership_platform_cfg WHERE platform=$1', (str(platform or 'bale').lower(),))
+        return bool(row and int(row.get('force_enabled') or 0))
 
-    async def set_membership_enabled(self, actor: int, enabled: bool) -> str:
+    async def set_membership_enabled(self, actor: int, enabled: bool, platform: str = "bale") -> str:
         if not self.is_owner(actor):
             raise GameError("مجاز نیستید")
+        platform = str(platform or "bale").lower()
         await self.db.execute(
-            "UPDATE ng_membership_cfg SET force_enabled=$1 WHERE id=1",
-            (1 if enabled else 0,),
+            """INSERT INTO ng_membership_platform_cfg(platform, force_enabled)
+               VALUES($1,$2)
+               ON CONFLICT(platform) DO UPDATE SET force_enabled=EXCLUDED.force_enabled""",
+            (platform, 1 if enabled else 0),
         )
-        return "عضویت اجباری فعال شد." if enabled else "عضویت اجباری خاموش شد."
+        return f"عضویت اجباری {'فعال' if enabled else 'خاموش'} شد؛ فقط برای {platform}."
 
-    async def list_forced_chats(self) -> list[dict]:
+    async def list_forced_chats(self, platform: str = "bale") -> list[dict]:
         return await self.db.fetch(
-            "SELECT * FROM ng_forced_chats ORDER BY id"
+            "SELECT * FROM ng_forced_chats WHERE platform=$1 ORDER BY id",
+            (str(platform or "bale").lower(),),
         )
 
     def _normalize_chat_ref(self, raw: str) -> str:
@@ -8933,15 +8937,17 @@ class Game:
             return "@" + ref
         raise GameError("فرمت نامعتبر. مثال: @warworld3 یا -1001234567890")
 
-    async def _probe_bot_admin(self, bot, chat_ref: str) -> tuple[str, str, str, str]:
+    async def _probe_bot_admin(self, bot, chat_ref: str, platform: str = 'bale') -> tuple[str, str, str, str]:
         """Return (chat_id, title, kind, invite_link). Raises GameError if bot not admin when bot is provided."""
         title = chat_ref
         kind = "group"
         invite = ""
         resolved = chat_ref
+        platform = str(platform or "bale").lower()
+        host = {"bale":"ble.ir","telegram":"t.me","rubika":"rubika.ir","splus":"splus.ir"}.get(platform,"ble.ir")
         if bot is None:
             if chat_ref.startswith("@"):
-                invite = "https://ble.ir/" + chat_ref.lstrip("@")
+                invite = f"https://{host}/" + chat_ref.lstrip("@")
             return resolved, title, kind, invite
         try:
             chat = None
@@ -9013,22 +9019,23 @@ class Game:
             # Soft-allow: still register so owner is not stuck with silent/no feedback path
 
         if not invite and str(chat_ref).startswith("@"):
-            invite = "https://ble.ir/" + str(chat_ref).lstrip("@")
+            invite = f"https://{host}/" + str(chat_ref).lstrip("@")
         return str(resolved), str(title), kind, invite or ""
 
-    async def add_forced_chat(self, actor: int, chat_id: str, title: str = "", link: str = "", kind: str = "group", bot=None) -> str:
+    async def add_forced_chat(self, actor: int, chat_id: str, title: str = "", link: str = "", kind: str = "group", bot=None, platform: str = "bale") -> str:
         if not self.is_owner(actor):
             raise GameError("مجاز نیستید")
+        platform = str(platform or "bale").lower()
         ref = self._normalize_chat_ref(chat_id)
-        resolved, title2, kind2, invite = await self._probe_bot_admin(bot, ref)
+        resolved, title2, kind2, invite = await self._probe_bot_admin(bot, ref, platform)
         title = (title or title2 or ref).strip()
         link = (link or invite or "").strip()
         if kind not in ("group", "channel"):
             kind = kind2 if kind2 in ("group", "channel") else "group"
         store_id = resolved if str(resolved).lstrip("-").isdigit() else ref
         exists = await self.db.fetchrow(
-            "SELECT id FROM ng_forced_chats WHERE chat_id=$1 OR chat_id=$2",
-            (store_id, ref),
+            "SELECT id FROM ng_forced_chats WHERE platform=$1 AND (chat_id=$2 OR chat_id=$3)",
+            (platform, store_id, ref),
         )
         if exists:
             await self.db.execute(
@@ -9040,32 +9047,34 @@ class Game:
         nid = await self.db.fetchrow("SELECT COALESCE(MAX(id),0)+1 AS id FROM ng_forced_chats")
         await self.db.execute(
             """
-            INSERT INTO ng_forced_chats (id, chat_id, title, invite_link, kind, active)
-            VALUES ($1,$2,$3,$4,$5,1)
+            INSERT INTO ng_forced_chats (id, chat_id, title, invite_link, kind, active, platform)
+            VALUES ($1,$2,$3,$4,$5,1,$6)
             """,
-            (int(nid["id"]), store_id, title, link, kind),
+            (int(nid["id"]), store_id, title, link, kind, platform),
         )
         await self.admin_log(actor, "force_add", store_id)
         return f"✅ اضافه شد: {title} ({'کانال' if kind == 'channel' else 'گروه'})\nشناسه: {store_id}"
 
-    async def remove_forced_chat(self, actor: int, chat_pk: int) -> str:
+    async def remove_forced_chat(self, actor: int, chat_pk: int, platform: str = 'bale') -> str:
         if not self.is_owner(actor):
             raise GameError("مجاز نیستید")
-        await self.db.execute("DELETE FROM ng_forced_chats WHERE id=$1", (chat_pk,))
+        await self.db.execute("DELETE FROM ng_forced_chats WHERE id=$1 AND platform=$2", (chat_pk, str(platform or "bale").lower()))
         return "حذف شد."
 
-    async def toggle_forced_chat(self, actor: int, chat_pk: int, active: bool) -> str:
+    async def toggle_forced_chat(self, actor: int, chat_pk: int, active: bool, platform: str = 'bale') -> str:
         if not self.is_owner(actor):
             raise GameError("مجاز نیستید")
         await self.db.execute(
-            "UPDATE ng_forced_chats SET active=$1 WHERE id=$2",
-            (1 if active else 0, chat_pk),
+            "UPDATE ng_forced_chats SET active=$1 WHERE id=$2 AND platform=$3",
+            (1 if active else 0, chat_pk, str(platform or "bale").lower()),
         )
         return "به‌روز شد."
 
-    async def active_forced_chats(self) -> list[dict]:
-        # Forced join disabled — never require channels
-        return []
+    async def active_forced_chats(self, platform: str = "bale") -> list[dict]:
+        return await self.db.fetch(
+            "SELECT * FROM ng_forced_chats WHERE platform=$1 AND active=1 ORDER BY id",
+            (str(platform or "bale").lower(),),
+        )
 
     # ---------- membership verify ----------
     async def membership_cache_ok(self, pid: int, chat_id: str, max_age_hours: float = 3) -> bool:
@@ -9115,7 +9124,7 @@ class Game:
                 (pid, chat_id, now),
             )
 
-    async def verify_membership(self, bot, pid: int, chat_id: str, *, force: bool = False) -> tuple[bool, str]:
+    async def verify_membership(self, bot, pid: int, chat_id: str, *, force: bool = False, platform: str = 'bale') -> tuple[bool, str]:
         """Returns (is_member, detail). detail: member|not_member|api_error|cache
 
         Cache is trusted for up to 3 hours unless force=True (manual confirm).
@@ -9124,6 +9133,21 @@ class Game:
             return True, "cache"
         if bot is None:
             return False, "api_error"
+        external_pid = int(pid)
+        try:
+            from bot.platform_ids import decode_pid, RUBIKA_IDENTITY_BASE
+            pcode, decoded_id = decode_pid(int(pid))
+            if pcode == 4:
+                identity = await self.db.fetchrow(
+                    "SELECT external_id FROM ww_player_identity WHERE platform='rubika' AND id=$1",
+                    (int(decoded_id) - int(RUBIKA_IDENTITY_BASE),),
+                )
+                if identity and identity.get("external_id"):
+                    external_pid = str(identity["external_id"])
+            elif pcode in (1, 2, 3):
+                external_pid = int(decoded_id)
+        except Exception:
+            external_pid = int(pid)
         candidates = [chat_id]
         if isinstance(chat_id, str) and chat_id.startswith("@"):
             candidates.append(chat_id[1:])
@@ -9132,7 +9156,7 @@ class Game:
             try:
                 if not hasattr(bot, "get_chat_member"):
                     return False, "api_error"
-                m = await bot.get_chat_member(cid, pid)
+                m = await bot.get_chat_member(cid, external_pid)
                 if m is None:
                     last_err = "none"
                     continue
