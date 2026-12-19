@@ -1758,13 +1758,16 @@ def register_handlers(bot, app_ctx: dict):
                         row = await game.channel_rewards.create_giveaway(
                             pid, gkind, amount, cap, bot=bot, kb_factory=_gkb, platform=(app_ctx.get('platform') or (app_ctx.get('settings') or {}).get('platform')))
                         await _clear_pending(game, pid)
-                        await reply(
-                            message,
-                            f"✅ جایزه #{row.get('id')} در کانال منتشر شد." + chr(10)
-                            + f"ظرفیت: {cap}" + chr(10)
-                            + f"کانال: {row.get('channel_id')}",
-                            main_kb(owner),
-                        )
+                        is_soroush = str(app_ctx.get("platform") or (app_ctx.get("settings") or {}).get("platform") or "").lower() in ("splus", "soroush")
+                        if is_soroush:
+                            success_text = f"✅ جایزه #{row.get('id')} در پیوی بازیکنان سروش ارسال شد." + chr(10) + f"ظرفیت: {cap}"
+                        else:
+                            success_text = (
+                                f"✅ جایزه #{row.get('id')} در کانال منتشر شد." + chr(10)
+                                + f"ظرفیت: {cap}" + chr(10)
+                                + f"کانال: {row.get('channel_id')}"
+                            )
+                        await reply(message, success_text, main_kb(owner))
                     except ChannelRewardError as e:
                         await reply(
                             message,
@@ -1790,7 +1793,12 @@ def register_handlers(bot, app_ctx: dict):
                         row = await game.channel_rewards.create_giveaway(
                             pid, gkind, amount, cap, bot=bot, channel=ch, kb_factory=_gkb, platform=(app_ctx.get('platform') or (app_ctx.get('settings') or {}).get('platform')))
                         await _clear_pending(game, pid)
-                        await reply(message, f"✅ جایزه #{row.get('id')} منتشر شد در {row.get('channel_id')}", main_kb(owner))
+                        is_soroush = str(app_ctx.get("platform") or (app_ctx.get("settings") or {}).get("platform") or "").lower() in ("splus", "soroush")
+                        success_text = (
+                            f"✅ جایزه #{row.get('id')} در پیوی بازیکنان سروش ارسال شد."
+                            if is_soroush else f"✅ جایزه #{row.get('id')} منتشر شد در {row.get('channel_id')}"
+                        )
+                        await reply(message, success_text, main_kb(owner))
                     except ChannelRewardError as e:
                         await reply(message, f"❌ {e}" + chr(10) + "شناسه کانال را دوباره بفرستید:", ik([cancel_row()]))
                     except Exception as e:
@@ -1840,12 +1848,15 @@ def register_handlers(bot, app_ctx: dict):
                             platform=(app_ctx.get("platform") or (app_ctx.get("settings") or {}).get("platform")),
                         )
                         await _clear_pending(game, pid)
-                        await reply(
-                            message,
+                        is_soroush = str(app_ctx.get("platform") or (app_ctx.get("settings") or {}).get("platform") or "").lower() in ("splus", "soroush")
+                        success_text = (
+                            f"✅ قرعه‌کشی #{row.get('id')} در پیوی بازیکنان سروش ارسال شد." + chr(10)
+                            + f"ظرفیت: {cap}"
+                            if is_soroush else
                             f"✅ قرعه‌کشی #{row.get('id')} منتشر شد." + chr(10)
-                            + f"ظرفیت: {cap} | کانال: {row.get('channel_id')}",
-                            main_kb(owner),
+                            + f"ظرفیت: {cap} | کانال: {row.get('channel_id')}"
                         )
+                        await reply(message, success_text, main_kb(owner))
                     except ChannelRewardError as e:
                         await reply(
                             message,
@@ -1872,7 +1883,12 @@ def register_handlers(bot, app_ctx: dict):
                         row = await game.channel_rewards.create_raffle(
                             pid, rkind, amount, cap, bot=bot, channel=ch, kb_factory=_rkb, platform=(app_ctx.get('platform') or (app_ctx.get('settings') or {}).get('platform')))
                         await _clear_pending(game, pid)
-                        await reply(message, f"✅ قرعه‌کشی #{row.get('id')} در {row.get('channel_id')}", main_kb(owner))
+                        is_soroush = str(app_ctx.get("platform") or (app_ctx.get("settings") or {}).get("platform") or "").lower() in ("splus", "soroush")
+                        success_text = (
+                            f"✅ قرعه‌کشی #{row.get('id')} در پیوی بازیکنان سروش ارسال شد."
+                            if is_soroush else f"✅ قرعه‌کشی #{row.get('id')} در {row.get('channel_id')}"
+                        )
+                        await reply(message, success_text, main_kb(owner))
                     except ChannelRewardError as e:
                         await reply(message, f"❌ {e}" + chr(10) + "دوباره شناسه کانال:", ik([cancel_row()]))
                     except Exception as e:
