@@ -8877,22 +8877,16 @@ class Game:
 
 
     async def _seed_membership(self) -> None:
-        """Membership gate disabled for Peyk destination: never force join."""
+        """Initialize legacy membership settings without overwriting platform settings."""
         row = await self.db.fetchrow("SELECT id FROM ng_membership_cfg WHERE id=1")
         if not row:
             await self.db.execute(
                 "INSERT INTO ng_membership_cfg (id, force_enabled) VALUES (1,0)"
             )
-        else:
-            # Hard-disable forced membership on every bootstrap
-            await self.db.execute(
-                "UPDATE ng_membership_cfg SET force_enabled=0 WHERE id=1"
-            )
-        # Deactivate any previously forced chats (keep rows for admin history)
-        try:
-            await self.db.execute("UPDATE ng_forced_chats SET active=0")
-        except Exception:
-            log.exception("deactivate forced chats")
+        # Forced membership is configured independently per platform in
+        # ng_membership_platform_cfg. Never reset those settings or deactivate
+        # ng_forced_chats during application startup; doing so silently disables
+        # the owner's Telegram/Soroush/Bale/Rubika configuration after every boot.
 
     # ---------- test mode ----------
     async def is_test_mode(self, pid: int) -> bool:
