@@ -86,7 +86,7 @@ class Game:
         self.channel_rewards = ChannelRewards(self)
         try:
             from modules.ng.paid_shop import PaidShopService
-            self.paid_shop = PaidShopService(self)
+            self.paid_shop = PaidShopService(self.db, game=self)
         except Exception:
             log.exception('paid_shop init')
             self.paid_shop = None

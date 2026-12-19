@@ -427,10 +427,33 @@ def _uid(obj):
 
 
 def _text(m):
-    t = getattr(m, "content", None)
-    if t is None:
-        t = getattr(m, "text", None)
-    return str(t or "").strip()
+    """Extract plain text from Peyk/Bale message variants."""
+    candidates = []
+    for attr in ("text", "content", "caption", "body", "message"):
+        v = getattr(m, attr, None)
+        if v is None:
+            continue
+        if isinstance(v, str):
+            candidates.append(v)
+            continue
+        # nested text objects
+        for a2 in ("text", "content", "body", "value"):
+            v2 = getattr(v, a2, None)
+            if isinstance(v2, str):
+                candidates.append(v2)
+        # dict-like
+        if isinstance(v, dict):
+            for k in ("text", "content", "body", "caption"):
+                if isinstance(v.get(k), str):
+                    candidates.append(v[k])
+        s = str(v).strip()
+        if s and not s.startswith("<") and "object at 0x" not in s:
+            candidates.append(s)
+    for c in candidates:
+        s = str(c or "").strip()
+        if s:
+            return s
+    return ""
 
 
 def _names(m):
@@ -1250,9 +1273,8 @@ def register_handlers(bot, app_ctx: dict):
             except Exception:
                 log.exception("staff admin text early")
 
-            if text in ("/owner", "/panel", BTN_OWNER, v4ui.BTN_OWNER):
+            if text in ("/owner", "/panel", BTN_OWNER, v4ui.BTN_OWNER) or text.lstrip("/").split("@")[0].lower() in ("owner", "panel"):
                 if not owner:
-                    # last-chance: re-check with is_owner (encoded) and raw external from message
                     try:
                         owner = game.is_owner(pid)
                     except Exception:
@@ -1267,7 +1289,7 @@ def register_handlers(bot, app_ctx: dict):
                     log.exception("owner_admin_summary")
                     summary = "🛡 پنل مالک / سازمان ملل"
                 rows = []
-                if game.is_primary_owner(pid):
+                if game.is_primary_owner(pid) or game.is_owner(pid):
                     rows.append([("➕ افزودن مالک", "ng:owners"), ("🛡 لیست مالکان", "ng:owners")])
                 try:
                     away = await game.get_owner_away()
@@ -1295,12 +1317,24 @@ def register_handlers(bot, app_ctx: dict):
                     if away else
                     "وضعیت شما: 🔔 در دسترس هستم (تأیید دستی)"
                 )
-                await reply(
-                    message,
+                body = (
                     str(summary) + chr(10) + avail_line + chr(10) + chr(10)
-                    + "بخش را انتخاب کنید. با ورود به هر دسته، همین پیام به‌روز می‌شود.",
-                    ik(rows),
+                    + "بخش را انتخاب کنید."
                 )
+                try:
+                    await reply(message, body, ik(rows))
+                except Exception:
+                    log.exception("owner panel reply")
+                    try:
+                        await reply(message, body[:3000], ik([
+                            [("📢 ثبت کانال/گروه‌ها", "ng:ochans")],
+                            [("📦 سفارش‌های پولی", "ng:pshop:olist:pending:0")],
+                            [("🎫 تیکت‌ها", "ng:otix")],
+                            [("🏠 خانه", "ng:home")],
+                        ]))
+                    except Exception:
+                        log.exception("owner panel fallback")
+                        await reply(message, "🛡 پنل مالک آماده است. یک گزینه را از دکمه‌ها انتخاب کنید.")
                 return
             owner = game.is_owner(pid)
             code = await game.player_country(pid)
