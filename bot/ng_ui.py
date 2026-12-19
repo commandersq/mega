@@ -3604,7 +3604,7 @@ def register_handlers(bot, app_ctx: dict):
                 mid_to = None
                 if msg_to is not None:
                     mid_to = getattr(msg_to, "message_id", None) or getattr(msg_to, "id", None)
-                if data.startswith("ng:") and mid_to is not None and not data.startswith("ng:spin") and not data.startswith("ng:nukego") and not data.startswith("ng:pshop") and not data.startswith("ng:cgive") and not data.startswith("ng:craft") and not data.startswith("ng:onptkickall") and not data.startswith("ng:oknpt") and not data.startswith("ng:oreset"):
+                if data.startswith("ng:") and mid_to is not None and not data.startswith("ng:spin") and not data.startswith("ng:nukego") and not data.startswith("ng:pshop") and not data.startswith("ng:ochans") and not data.startswith("ng:cgive") and not data.startswith("ng:craft") and not data.startswith("ng:onptkickall") and not data.startswith("ng:oknpt") and not data.startswith("ng:oreset"):
                     key = (int(pid), int(mid_to))
                     if not MENU_SESSIONS.owned_by(pid, mid_to):
                         try:
@@ -8821,6 +8821,73 @@ def register_handlers(bot, app_ctx: dict):
                 return
 
                         # Fallback: never fail silently
+
+            if data == "ng:ochans" or data.startswith("ng:ochans:"):
+                if not owner:
+                    await out("❌ فقط مالک.", force_new=True)
+                    return
+                plat = (
+                    app_ctx.get("platform")
+                    or (app_ctx.get("settings") or {}).get("platform")
+                    or "bale"
+                )
+                plat = str(plat).lower()
+                labels = {
+                    "announce": "📣 کانال اطلاع‌رسانی",
+                    "log": "📋 کانال لاگ",
+                    "chat": "💬 گروه چت (بیانیه‌ها)",
+                }
+                if data == "ng:ochans":
+                    try:
+                        chans = await game.list_platform_channels(plat)
+                    except Exception:
+                        log.exception("list_platform_channels")
+                        chans = {}
+                    def _fmt(k):
+                        v = (chans or {}).get(k) or {}
+                        cid = (v.get("chat_id") if isinstance(v, dict) else None) or "—"
+                        return f"{labels[k]}: `{cid}`"
+                    body = (
+                        f"📢 ثبت کانال/گروه‌ها — پلتفرم: **{plat}**" + chr(10)
+                        + "هر پلتفرم تنظیم جدا دارد." + chr(10) + chr(10)
+                        + _fmt("announce") + chr(10)
+                        + _fmt("log") + chr(10)
+                        + _fmt("chat") + chr(10) + chr(10)
+                        + "ربات باید در کانال/گروه عضو و ادمین باشد." + chr(10)
+                        + "یکی را انتخاب کنید:"
+                    )
+                    rows = [
+                        [(labels["announce"], "ng:ochans:announce")],
+                        [(labels["log"], "ng:ochans:log")],
+                        [(labels["chat"], "ng:ochans:chat")],
+                        [("🔄 بروزرسانی", "ng:ochans")],
+                        [("🏠 خانه", "ng:home")],
+                    ]
+                    await out(body, ik(rows), force_new=True)
+                    return
+                kind = data.split(":")[-1]
+                if kind not in ("announce", "log", "chat"):
+                    await out("نوع نامعتبر.", force_new=True)
+                    return
+                try:
+                    await _set_pending(game, pid, "set_platform_channel", channel_kind=kind, platform=plat)
+                except Exception:
+                    log.exception("set pending channel")
+                    await out("خطا در شروع ثبت.", force_new=True)
+                    return
+                await out(
+                    f"✏️ {labels.get(kind, kind)}" + chr(10)
+                    + f"پلتفرم: {plat}" + chr(10) + chr(10)
+                    + "یکی از این‌ها را بفرستید:" + chr(10)
+                    + "• آیدی عددی گروه/کانال" + chr(10)
+                    + "• یوزرنیم با @" + chr(10)
+                    + "• یا یک پیام از همان گروه/کانال را فوروارد کنید" + chr(10) + chr(10)
+                    + "برای لغو: لغو",
+                    ik([[("❌ انصراف", "ng:ochans")], [("🏠 خانه", "ng:home")]]),
+                    force_new=True,
+                )
+                return
+
             log.warning("unhandled callback data=%s pid=%s", (data or "")[:80], pid)
             try:
                 await out(
