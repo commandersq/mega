@@ -38,7 +38,7 @@ async def async_main():
             bot = Bot(settings["token"], platform=platform)
             if platform == "rubika":
                 if not install_rubika_transport(bot):
-                    raise RuntimeError("Rubika outbound transport could not be installed.")
+                    log.error("Rubika transport unavailable; continuing without changing other platforms.")
             register_world_handlers(bot, pool, world, settings)
             bots.append((platform, bot))
             log.info("WORLD WAR bot configured | platform=%s", platform)
