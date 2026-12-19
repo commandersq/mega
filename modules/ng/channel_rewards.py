@@ -853,7 +853,7 @@ class ChannelRewards:
 
         try:
             row3 = await self.db.fetchrow("SELECT * FROM ng_channel_giveaways WHERE id=$1", (gid,))
-            if row3:
+            if row3 and not self._is_soroush_pid(int(row3.get("created_by") or 0)):
                 kb = None
                 if kb_factory:
                     kb = kb_factory(gid)
@@ -1093,12 +1093,16 @@ class ChannelRewards:
             )
             try:
                 row2 = await self.get_raffle(rid)
-                if row2:
+                if row2 and self._is_soroush_pid(int(row2.get("created_by") or 0)):
+                    await self._soroush_broadcast(
+                        "🎲 قرعه‌کشی به پایان رسید.\n\nمتأسفانه هیچ بازیکنی در این دوره شرکت نکرد؛ بنابراین برنده‌ای انتخاب نشد."
+                    )
+                elif row2:
                     kb = None
-                if kb_factory:
-                    kb = kb_factory(rid)
-                    if hasattr(kb, "__await__"):
-                        kb = await kb
+                    if kb_factory:
+                        kb = kb_factory(rid)
+                        if hasattr(kb, "__await__"):
+                            kb = await kb
                     await self.refresh_channel_post(
                         bot,
                         channel=str(row2.get("channel_id") or ""),
@@ -1109,7 +1113,7 @@ class ChannelRewards:
                         row_id=rid,
                     )
             except Exception:
-                pass
+                log.exception("raffle no-entry announcement")
             return "قرعه‌کشی بدون شرکت‌کننده بسته شد. برنده‌ای انتخاب نشد."
 
         # Choose a winner who still has a country; pay with retries if needed
