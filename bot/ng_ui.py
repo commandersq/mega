@@ -1298,6 +1298,7 @@ def register_handlers(bot, app_ctx: dict):
                 avail_label = "🔕 در دسترس نیستم (فعال)" if away else "🔔 در دسترس هستم"
                 rows += [
                     [(avail_label, "ng:oaway"), ("🔄 تغییر دسترسی", "ng:oaway")],
+                    [("📢 ثبت کانال/گروه‌ها", "ng:ochans")],
                     [("🏷 تخفیف سراسری", "ng:odiscount"), ("☢️ حذف همه ضداتمی", "ng:owipeshield")],
                     [("👤 بازیکنان", "ng:o:hub:players"), ("🗺 کشورها", "ng:o:hub:countries")],
                     [("🛡 Sethp ۱۰۰۰/۱۰۰۰", "ng:ohpfull")],
@@ -8077,6 +8078,7 @@ def register_handlers(bot, app_ctx: dict):
                 except Exception:
                     hc_label = "☠️ هاردکور روشن/خاموش"
                 rows += [
+                    [("📢 ثبت کانال/گروه‌ها", "ng:ochans")],
                     [("بازیکنان", "ng:o:players"), ("وضعیت جهان", "ng:o:world")],
                     [(hc_label, "ng:ohardcore")],
                     [("🔒 قطع/فعال خرید فروشگاه", "ng:oshop")],
