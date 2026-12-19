@@ -11,6 +11,7 @@ from peyk import Bot
 
 from runtime_config import load_runtime_configs
 from world_runtime import bootstrap_world, register_world_handlers
+from bot.rubika import install_rubika_transport
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -35,6 +36,9 @@ async def async_main():
         world["ticker"].start()
         for platform, settings in settings_by_platform.items():
             bot = Bot(settings["token"], platform=platform)
+            if platform == "rubika":
+                if not install_rubika_transport(bot):
+                    raise RuntimeError("Rubika outbound transport could not be installed.")
             register_world_handlers(bot, pool, world, settings)
             bots.append((platform, bot))
             log.info("WORLD WAR bot configured | platform=%s", platform)
