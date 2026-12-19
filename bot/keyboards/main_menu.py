@@ -53,8 +53,8 @@ def more_menu_keyboard():
 def country_menu_keyboard():
     return _reply_keyboard(COUNTRY_MENU_ROWS)
 
-def countries_page_keyboard(rows: list[dict]):
-    """Inline callback picker; selection is carried by a compact country code."""
+def countries_page_keyboard(rows: list[dict], *, page: int = 0, pages: int = 1):
+    """Inline country picker with stable page navigation and compact country callbacks."""
     builder = InlineKeyboardBuilder()
     pair = []
     for country in rows:
@@ -69,6 +69,13 @@ def countries_page_keyboard(rows: list[dict]):
             pair = []
     if pair:
         builder.row(*(builder.button(text=label, callback_data=data) for label, data in pair), width=len(pair))
+    nav = []
+    if page > 0:
+        nav.append(builder.button(text="⬅️ قبلی", callback_data=f"ww:countries:{page - 1}"))
+    if page + 1 < pages:
+        nav.append(builder.button(text="بعدی ➡️", callback_data=f"ww:countries:{page + 1}"))
+    if nav:
+        builder.row(*nav, width=len(nav))
     builder.row(builder.button(text="⬅️ بازگشت به منو", callback_data="ww:menu"))
     return builder.as_markup()
 
@@ -85,10 +92,11 @@ def main_menu_text() -> str:
     )
 
 
-def countries_page_text(rows: list[dict]) -> str:
+def countries_page_text(rows: list[dict], *, page: int = 0, pages: int = 1, total: int = 0) -> str:
     lines = [
         "🗺 انتخاب کشور",
         "━━━━━━━━━━━━━━",
+        f"صفحه {page + 1} از {pages} | کشورهای آزاد: {total}",
         "کشورهای آزاد را از دکمه‌های زیر انتخاب کنید.",
         "هر بازیکن فقط می‌تواند یک کشور داشته باشد.",
         "",

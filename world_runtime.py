@@ -341,19 +341,27 @@ def register_world_handlers(bot, pool, world, settings):
                 reply_markup=main_menu_keyboard(_is_owner(message)),
             )
             return
+        page = max(0, int(page))
+        total = int(await db.fetchval(
+            "SELECT COUNT(*) FROM countries WHERE owner_player_id IS NULL AND controlled_by='ai'"
+        ) or 0)
+        page_size = 20
+        pages = max(1, (total + page_size - 1) // page_size)
+        page = min(page, pages - 1)
         rows = await db.fetch(
             """
             SELECT c.country_code,c.name_fa,c.name_en,c.flag,c.owner_player_id
             FROM countries c
             WHERE c.owner_player_id IS NULL AND c.controlled_by='ai'
             ORDER BY c.name_fa NULLS LAST,c.country_code
-            LIMIT 40
-            """
+            LIMIT $1 OFFSET $2
+            """,
+            (page_size, page * page_size),
         )
         await safe_answer(
             message,
-            countries_page_text(rows),
-            reply_markup=countries_page_keyboard(rows),
+            countries_page_text(rows, page=page, pages=pages, total=total),
+            reply_markup=countries_page_keyboard(rows, page=page, pages=pages),
         )
 
     @bot.callback_query(F.data.startswith("ww:country:"))
@@ -380,6 +388,17 @@ def register_world_handlers(bot, pool, world, settings):
         await safe_answer(message, result, reply_markup=country_menu_keyboard() if result.startswith("✅") else main_menu_keyboard(_is_owner(message)))
         if result.startswith("✅"):
             await show_country(message)
+
+    @bot.callback_query(F.data.startswith("ww:countries:"))
+    async def country_picker_page(query):
+        message = getattr(query, "message", None)
+        try:
+            page = max(0, int(str(getattr(query, "data", "")).rsplit(":", 1)[-1]))
+        except (TypeError, ValueError):
+            page = 0
+        await query.answer()
+        if message is not None:
+            await show_countries(message, page)
 
     @bot.callback_query(F.data == "ww:menu")
     async def country_picker_back(query):
