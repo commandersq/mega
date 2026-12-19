@@ -32,7 +32,7 @@ MAIN_BOT_TOKEN = BALE_BOT_TOKEN
 DATABASE_URL = "postgresql://postgres:phJuhaHKOzTCCmQioVFvCNSwIRXyBjne@postgres.railway.internal:5432/railway"
 
 # ── Platform switches ──────────────────────────────────────────────────
-BALE = True
+BALE = False
 TELEGRAM = True
 RUBIKA = True
 SPLUS = True
