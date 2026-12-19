@@ -11,7 +11,7 @@ from peyk import Bot
 
 from runtime_config import load_runtime_configs
 from world_runtime import bootstrap_world, register_world_handlers
-from bot.rubika import install_rubika_transport
+from bot.rubika import install_rubika_transport, install_rubika_skip_pending
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -39,6 +39,8 @@ async def async_main():
             if platform == "rubika":
                 if not install_rubika_transport(bot):
                     log.error("Rubika transport unavailable; continuing without changing other platforms.")
+                if not install_rubika_skip_pending(bot):
+                    log.error("Rubika startup queue skip unavailable; stale updates may be delivered.")
             register_world_handlers(bot, pool, world, settings)
             bots.append((platform, bot))
             log.info("WORLD WAR bot configured | platform=%s", platform)
