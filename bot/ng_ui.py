@@ -867,6 +867,9 @@ def register_handlers(bot, app_ctx: dict):
     settings = app_ctx["settings"]
     try:
         game._bot_ref = bot
+        plat = app_ctx.get("platform") or (app_ctx.get("settings") or {}).get("platform")
+        if hasattr(game, "register_platform_bot"):
+            game.register_platform_bot(str(plat or "bale"), bot)
     except Exception:
         pass
     # optional: store last group send helper

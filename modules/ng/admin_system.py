@@ -1525,61 +1525,22 @@ class AdminSystem:
 
     # ── Group logging ─────────────────────────────────────────────────
     async def publish_log(self, channel: str, text: str) -> None:
-        """channel: admin | public. DB is source of truth; delivery is best-effort.
-
-        Admin logs go to the Owner private chat (PV), not any group.
-        Public logs go to the main game group.
-        """
+        """channel: admin | public — live delivery via platform-aware helpers."""
         g = self.game
         if not g:
-            return
-        bot = getattr(g, "_bot_ref", None)
-        if not bot or not hasattr(bot, "send_message"):
             return
         body = (text or "")[:3500]
         try:
             if channel == "admin":
-                targets: list[int] = []
-                oid = int(getattr(g, "owner_id", 0) or 0)
-                if oid:
-                    targets.append(oid)
-                # extra owners if any
-                try:
-                    extra = getattr(g, "_extra_owner_ids", None) or set()
-                    for x in extra:
-                        xi = int(x)
-                        if xi and xi not in targets:
-                            targets.append(xi)
-                except Exception:
-                    pass
-                if not targets:
-                    log.warning("publish_log admin: no owner_id configured")
-                    return
-                for tid in targets:
-                    try:
-                        await bot.send_message(int(tid), body)
-                    except Exception:
-                        log.exception("publish_log admin PV to %s", tid)
+                if hasattr(g, "announce_staff"):
+                    await g.announce_staff(body, also_log_group=True)
+                else:
+                    log.warning("publish_log: announce_staff missing")
             else:
-                # public operational logs → history group, never main (@warworld3)
-                dest = None
-                try:
-                    dest = await g.get_log_group()
-                except Exception:
-                    dest = None
-                if not dest:
-                    try:
-                        dest = await g.log_chat_targets("public")
-                        dest = (dest or [None])[0]
-                    except Exception:
-                        dest = None
-                dest = (str(dest).strip() if dest else "") or "@tarikhcheww3"
-                if "warworld3" in dest.lower().replace("@", ""):
-                    dest = "@tarikhcheww3"
-                try:
-                    await bot.send_message(dest, body)
-                except Exception:
-                    log.exception("publish_log public dest=%s", dest)
+                if hasattr(g, "deliver_to_log_group"):
+                    await g.deliver_to_log_group(body)
+                if hasattr(g, "announce_staff"):
+                    await g.announce_staff(body, also_log_group=False)
         except Exception:
             log.exception("publish_log %s", channel)
 

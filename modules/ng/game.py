@@ -4306,6 +4306,13 @@ class Game:
         if await self.get_owner_away():
             return await self.review_statement(sid, True, self.owner_id)
         await self._owner_inbox("statement", sid, f"بیانیه — {name}", owner_body)
+        try:
+            await self.announce_staff(
+                f"📢 بیانیه جدید از «{name}»" + chr(10) + f"شناسه #{sid}" + chr(10) + (body or "")[:300],
+                also_log_group=True,
+            )
+        except Exception:
+            log.exception("statement announce")
         return "✅ بیانیه برای بررسی مالک ارسال شد."
 
     async def review_statement(self, sid: int, approve: bool, actor: int) -> str:
@@ -6466,7 +6473,7 @@ class Game:
         return n
 
     async def broadcast_log(self, kind: str, text: str, meta: dict | None = None) -> None:
-        """Queue log; actual Bale send is done by bot layer if group configured."""
+        """Queue log AND deliver live to log group / staff PVs."""
         row = await self.db.fetchrow("SELECT * FROM world_meta WHERE id=1")
         flags = self._default_logs()
         if row and row.get("log_flags_json"):
@@ -6476,8 +6483,16 @@ class Game:
                 pass
         if not flags.get(kind, True):
             return
-        # store as activity for group publisher
         await self.log_activity("group_" + kind, text, meta=meta)
+        body = str(text or "")[:3500]
+        # Live delivery
+        try:
+            if kind in ("admin", "staff", "ticket", "npt", "statement", "law"):
+                await self.announce_staff(body, also_log_group=True)
+            else:
+                await self.deliver_to_log_group(body)
+        except Exception:
+            log.exception("broadcast_log deliver kind=%s", kind)
 
 
     async def country_label(self, code: str | None) -> str:
@@ -8327,8 +8342,7 @@ class Game:
         )
         await self._owner_inbox("npt", rid, f"درخواست NPT — {cname}", body)
         await self.log_activity("npt", f"درخواست {label}", code, pid)
-        # group + owner PVs
-        await self.broadcast_log("admin", f"☢ {cname} درخواست «{label}» ثبت کرد (#{rid}).")
+        await self.broadcast_log("npt", f"☢ {cname} درخواست «{label}» ثبت کرد (#{rid})." + chr(10) + body)
         try:
             owners = await self.all_owner_ids()
         except Exception:
