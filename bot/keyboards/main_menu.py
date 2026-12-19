@@ -53,7 +53,8 @@ def more_menu_keyboard():
 def country_menu_keyboard():
     return _reply_keyboard(COUNTRY_MENU_ROWS)
 
-def countries_page_keyboard(rows: list[dict], page: int, total_pages: int):
+def countries_page_keyboard(rows: list[dict]):
+    """Button-only country picker; only currently free normal countries appear."""
     builder = ReplyKeyboardBuilder(resize_keyboard=True, is_persistent=True)
     pair = []
     for country in rows:
@@ -66,14 +67,7 @@ def countries_page_keyboard(rows: list[dict], page: int, total_pages: int):
             pair = []
     if pair:
         builder.row(*pair, width=len(pair))
-    nav = []
-    if page > 0:
-        nav.append(ReplyButton(text="⬅️ صفحه قبل"))
-    if page + 1 < total_pages:
-        nav.append(ReplyButton(text="➡️ صفحه بعد"))
-    if nav:
-        builder.row(*nav, width=len(nav))
-    builder.row(ReplyButton(text="🏠 خانه"))
+    builder.row(ReplyButton(text="⬅️ بازگشت به منو"))
     return builder.as_markup()
 
 
@@ -89,18 +83,20 @@ def main_menu_text() -> str:
     )
 
 
-def countries_page_text(rows: list[dict], page: int, per_page: int = 10) -> str:
-    start = page * per_page
-    chunk = rows[start : start + per_page]
-    lines = [f"🌍 انتخاب کشور (صفحه {page + 1})", "برای انتخاب، روی دکمهٔ نام کشور بزنید.", ""]
-    for r in chunk:
+def countries_page_text(rows: list[dict]) -> str:
+    lines = [
+        "🗺 انتخاب کشور",
+        "━━━━━━━━━━━━━━",
+        "کشورهای آزاد را از دکمه‌های زیر انتخاب کنید.",
+        "هر بازیکن فقط می‌تواند یک کشور داشته باشد.",
+        "",
+    ]
+    for r in rows:
         flag = r.get("flag") or ""
         name = r.get("name_fa") or r.get("name_en") or r.get("country_code")
-        code = r.get("country_code")
-        status = "❌ گرفته‌شده" if r.get("owner_player_id") else "✅ آزاد"
-        lines.append(f"{flag} {name} ({code}) — {status}")
-    total_pages = max(1, (len(rows) + per_page - 1) // per_page)
-    lines.extend(["", f"صفحه {page + 1}/{total_pages}", "برای بازگشت از دکمهٔ خانه استفاده کنید."])
+        lines.append(f"{flag} {name}")
+    if not rows:
+        lines.append("در حال حاضر کشور آزادی برای انتخاب وجود ندارد.")
     return "\n".join(lines)
 
 

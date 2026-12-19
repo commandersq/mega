@@ -262,7 +262,7 @@ async def _claim(pool, db, player_id, code):
                 "SELECT country_code FROM players WHERE player_id=$1 FOR UPDATE", player_id
             )
             if not player:
-                return "❌ ابتدا /start را بزن."
+                return "❌ ابتدا از دکمهٔ شروع ربات استفاده کنید."
             if player["country_code"]:
                 return "❌ شما از قبل یک کشور دارید."
             country = await conn.fetchrow(
@@ -335,26 +335,32 @@ def register_world_handlers(bot, pool, world, settings):
 
     async def show_countries(message, page=0):
         pid = await get_pid(message)
+        existing = await _player_country(db, pid)
+        if existing:
+            await safe_answer(
+                message,
+                "شما هم‌اکنون یک کشور دارید. برای مشاهدهٔ کشور خود از دکمهٔ «🏛 کشور من» استفاده کنید.",
+                reply_markup=main_menu_keyboard(_is_owner(message)),
+            )
+            return
         rows = await db.fetch(
             """
             SELECT c.country_code,c.name_fa,c.name_en,c.flag,c.owner_player_id
-            FROM countries c ORDER BY c.name_fa NULLS LAST,c.country_code
+            FROM countries c
+            WHERE c.owner_player_id IS NULL AND c.controlled_by='ai'
+            ORDER BY c.name_fa NULLS LAST,c.country_code
+            LIMIT 40
             """
         )
-        per_page = 10
-        total_pages = max(1, (len(rows) + per_page - 1) // per_page)
-        page = min(max(0, int(page)), total_pages - 1)
-        chunk = rows[page * per_page:(page + 1) * per_page]
         country_button_map[pid] = {}
-        for country_row in chunk:
+        for country_row in rows:
             flag = country_row.get("flag") or ""
             name = country_row.get("name_fa") or country_row.get("name_en") or country_row.get("country_code")
             country_button_map[pid][f"{flag} {name}".strip()[:60]] = country_row["country_code"]
-        country_page_by_player[pid] = page
         await safe_answer(
             message,
-            countries_page_text(rows, page, per_page),
-            reply_markup=countries_page_keyboard(chunk, page, total_pages),
+            countries_page_text(rows),
+            reply_markup=countries_page_keyboard(rows),
         )
 
     async def show_country(message):
@@ -995,12 +1001,6 @@ def register_world_handlers(bot, pool, world, settings):
             result = await _claim(pool, db, pid_for_buttons, selected_code)
             await safe_answer(message, result)
             await show_country(message)
-            return
-        if text == "➡️ صفحه بعد":
-            await show_countries(message, country_page_by_player.get(pid_for_buttons, 0) + 1)
-            return
-        if text == "⬅️ صفحه قبل":
-            await show_countries(message, country_page_by_player.get(pid_for_buttons, 0) - 1)
             return
         if low in ("منو", "بازگشت", "⬅️ بازگشت به منو"):
             await menu(message)
