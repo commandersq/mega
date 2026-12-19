@@ -1113,10 +1113,8 @@ def register_handlers(bot, app_ctx: dict):
 
 
     async def require_membership(pid, message_or_cq, is_callback=False, *, force: bool = False):
-        """Forced membership disabled in Peyk destination — always allow."""
-        return True
-        # legacy body kept unreachable for reference parity
-        if not await game.membership_enabled():
+        """Require membership only in channels configured for this bot platform."""
+        if not await game.membership_enabled(plat):
             return True
         if game.is_owner(pid):
             return True
@@ -1125,14 +1123,14 @@ def register_handlers(bot, app_ctx: dict):
                 return True
         except Exception:
             pass
-        chats = await game.active_forced_chats()
+        chats = await game.active_forced_chats(plat)
         if not chats:
             return True
         missing = []
         api_errors = []
         for ch in chats:
             cid = ch["chat_id"]
-            ok, detail = await game.verify_membership(bot, pid, cid, force=force)
+            ok, detail = await game.verify_membership(bot, pid, cid, force=force, platform=plat)
             if ok:
                 continue
             if detail == "api_error":
@@ -1421,7 +1419,7 @@ def register_handlers(bot, app_ctx: dict):
                     return
                 log.info("EARLY force_add_chat pid=%s text=%r", pid, text)
                 try:
-                    msg = await game.add_forced_chat(pid, text, bot=bot)
+                    msg = await game.add_forced_chat(pid, text, bot=bot, platform=plat)
                     await _clear_pending(game, pid)
                     await reply(
                         message,
@@ -2548,7 +2546,7 @@ def register_handlers(bot, app_ctx: dict):
                         return
                     log.info("force_add_chat input pid=%s text=%r", pid, text)
                     try:
-                        msg = await game.add_forced_chat(pid, text, bot=bot)
+                        msg = await game.add_forced_chat(pid, text, bot=bot, platform=plat)
                         await _clear_pending(game, pid)
                         await reply(
                             message,
@@ -7809,7 +7807,7 @@ def register_handlers(bot, app_ctx: dict):
                     )
                 return
             if data.startswith("ng:joinlink:"):
-                chats = await game.list_forced_chats()
+                chats = await game.list_forced_chats(plat)
                 try:
                     cid = int(data.split(":")[-1])
                 except Exception:
@@ -8627,10 +8625,12 @@ def register_handlers(bot, app_ctx: dict):
                 if not owner:
                     await out("❌ فقط مالک")
                     return
-                enabled = await game.membership_enabled()
-                chats = await game.list_forced_chats()
+                enabled = await game.membership_enabled(plat)
+                chats = await game.list_forced_chats(plat)
+                platform_fa = {"bale": "بله", "telegram": "تلگرام", "rubika": "روبیکا", "splus": "سروش‌پلاس"}.get(str(plat), str(plat))
                 lines = [
                     "⚙️ عضویت اجباری",
+                    f"📱 پلتفرم: {platform_fa}",
                     f"وضعیت: {'🟢 فعال' if enabled else '🔴 خاموش'}",
                     "",
                     "فهرست گروه/کانال‌ها:",
@@ -8644,11 +8644,12 @@ def register_handlers(bot, app_ctx: dict):
                         f"{st} #{c['id']} | {c.get('title') or '-'} | {kind_fa} | {c.get('chat_id')}"
                     )
                 lines.append("")
-                lines.append("برای افزودن: ربات باید عضو و ادمین گروه/کانال باشد.")
+                lines.append("این فهرست و وضعیت فقط مربوط به همین پلتفرم است.")
+                lines.append("برای افزودن: ربات همین پلتفرم باید عضو و ادمین گروه/کانال باشد.")
                 rows = [
                     [("🟢 فعال", "ng:oforce:on"), ("🔴 خاموش", "ng:oforce:off")],
                     [("➕ افزودن گروه/کانال", "ng:oforce:add")],
-                    [("➕ افزودن @warworld3", "ng:oforce:adddefault")],
+                    *([[("➕ افزودن @warworld3", "ng:oforce:adddefault")]] if str(plat) == "bale" else []),
                 ]
                 for c in chats:
                     label = f"🗑 حذف #{c['id']} {c.get('title') or c.get('chat_id')}"
@@ -8660,13 +8661,13 @@ def register_handlers(bot, app_ctx: dict):
                 if not owner:
                     await out("❌ فقط مالک")
                     return
-                await out(await game.set_membership_enabled(pid, True))
+                await out(await game.set_membership_enabled(pid, True, plat))
                 return
             if data == "ng:oforce:off":
                 if not owner:
                     await out("❌ فقط مالک")
                     return
-                await out(await game.set_membership_enabled(pid, False))
+                await out(await game.set_membership_enabled(pid, False, plat))
                 return
             if data == "ng:oforce:add":
                 if not owner:
@@ -8692,7 +8693,7 @@ def register_handlers(bot, app_ctx: dict):
                     return
                 try:
                     msg = await game.add_forced_chat(
-                        pid, "@warworld3", "WORLD WAR", "https://ble.ir/warworld3", "group", bot=bot
+                        pid, "@warworld3", "WORLD WAR", "https://ble.ir/warworld3", "group", bot=bot, platform=plat
                     )
                     await out(msg)
                 except GameError as e:
@@ -8703,7 +8704,7 @@ def register_handlers(bot, app_ctx: dict):
                     await out("❌ فقط مالک")
                     return
                 try:
-                    msg = await game.remove_forced_chat(pid, int(data.split(":")[-1]))
+                    msg = await game.remove_forced_chat(pid, int(data.split(":")[-1]), plat)
                     await out(msg)
                 except GameError as e:
                     await out(f"❌ {e}")
