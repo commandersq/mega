@@ -20,7 +20,7 @@ from modules.diplomacy.peace import PeaceService, PeaceError
 from modules.support.service import SupportService, TicketError
 from modules.diplomacy.aid import AidService, AidError
 from modules.markets.service import MarketService, MarketError, CATEGORY_FA, LIMITED_CATEGORIES
-from bot.keyboards.main_menu import (main_menu_text, countries_page_text, management_help, main_menu_keyboard, more_menu_keyboard, country_menu_keyboard)
+from bot.keyboards.main_menu import (main_menu_text, countries_page_text, management_help, main_menu_keyboard, more_menu_keyboard, country_menu_keyboard, countries_page_keyboard)
 from bot.handlers.start import WELCOME
 
 log = logging.getLogger("worldwar.world")
@@ -330,14 +330,32 @@ def register_world_handlers(bot, pool, world, settings):
     async def get_pid(message):
         return (await _identity(pool, settings["platform"], message))[0]
 
+    country_button_map = {}
+    country_page_by_player = {}
+
     async def show_countries(message, page=0):
+        pid = await get_pid(message)
         rows = await db.fetch(
             """
             SELECT c.country_code,c.name_fa,c.name_en,c.flag,c.owner_player_id
             FROM countries c ORDER BY c.name_fa NULLS LAST,c.country_code
             """
         )
-        await safe_answer(message, countries_page_text(rows, max(0, int(page)), 10))
+        per_page = 10
+        total_pages = max(1, (len(rows) + per_page - 1) // per_page)
+        page = min(max(0, int(page)), total_pages - 1)
+        chunk = rows[page * per_page:(page + 1) * per_page]
+        country_button_map[pid] = {}
+        for country_row in chunk:
+            flag = country_row.get("flag") or ""
+            name = country_row.get("name_fa") or country_row.get("name_en") or country_row.get("country_code")
+            country_button_map[pid][f"{flag} {name}".strip()[:60]] = country_row["country_code"]
+        country_page_by_player[pid] = page
+        await safe_answer(
+            message,
+            countries_page_text(rows, page, per_page),
+            reply_markup=countries_page_keyboard(chunk, page, total_pages),
+        )
 
     async def show_country(message):
         pid = await get_pid(message)
@@ -971,6 +989,19 @@ def register_world_handlers(bot, pool, world, settings):
         if not text or text.startswith("/"):
             return
         low = text.lower()
+        pid_for_buttons = await get_pid(message)
+        selected_code = (country_button_map.get(pid_for_buttons) or {}).get(text)
+        if selected_code:
+            result = await _claim(pool, db, pid_for_buttons, selected_code)
+            await safe_answer(message, result)
+            await show_country(message)
+            return
+        if text == "➡️ صفحه بعد":
+            await show_countries(message, country_page_by_player.get(pid_for_buttons, 0) + 1)
+            return
+        if text == "⬅️ صفحه قبل":
+            await show_countries(message, country_page_by_player.get(pid_for_buttons, 0) - 1)
+            return
         if low in ("منو", "بازگشت", "⬅️ بازگشت به منو"):
             await menu(message)
         elif low in ("📂 بخش‌های بیشتر",):
@@ -985,7 +1016,7 @@ def register_world_handlers(bot, pool, world, settings):
             await shop(message)
         elif low in ("📦 انبار منابع (بازی)", "📦 انبار تجهیزات", "📦 انبار", "انبار", "انبار من"):
             await inventory(message)
-        elif low in ("🌐 بازار آزاد",):
+        elif low in ("🌐 بازار آزاد", "🛢 نفت و انرژی"):
             await shop(message)
         elif low in ("🚢 تجارت جهانی", "تجارت"):
             await trade_menu(message)
@@ -993,7 +1024,7 @@ def register_world_handlers(bot, pool, world, settings):
             await show_alliances(message)
         elif low in ("🕊 پیمان صلح", "صلح", "دیپلماسی"):
             await peace_menu(message)
-        elif low in ("📊 گزارش‌ها", "گزارش کشور", "گزارش اولیه"):
+        elif low in ("📊 گزارش‌ها", "📜 گزارش", "گزارش کشور", "گزارش اولیه"):
             await report(message)
         elif low in ("🎫 پشتیبانی", "پشتیبانی", "تیکت"):
             await safe_answer(message, "🎫 پشتیبانی\\nثبت درخواست: /ticket SUBJECT | MESSAGE\\nدرخواست‌های من: /mytickets\\nمشاهده: /ticket-view ID\\nپاسخ: /ticket-reply ID TEXT")
@@ -1005,7 +1036,7 @@ def register_world_handlers(bot, pool, world, settings):
             await profile(message)
         elif low in ("🛡 پنل مدیریت",):
             await admin_panel(message)
-        elif low in ("ℹ️ درباره ربات",):
+        elif low in ("ℹ️ درباره ربات", "ℹ️ درباره بازی"):
             await safe_answer(message, "🌍 World War 3\\nیک بازی داستانی و سرگرمی برای مدیریت کشور، اقتصاد و دیپلماسی. تمام رویدادهای بازی ساختگی‌اند.")
         elif low in ("🏛 کنترل کشور", "✅ عضویت npt", "🚪 خروج npt", "⚔️ بخش نظامی"):
             await safe_answer(message, "⛔ این گزینه در نسخهٔ فعلی به‌دلیل محدودیت قابل اجرا نیست.", reply_markup=country_menu_keyboard())
@@ -1013,7 +1044,7 @@ def register_world_handlers(bot, pool, world, settings):
             await show_country(message)
         elif low in ("🏠 خانه",):
             await menu(message)
-        elif low in ("🏭 کارگاه صنعتی", "📜 صدور بیانیه", "🌍 نقشه جهان", "🎁 دعوت دوستان", "بخش محدود بازی"):
+        elif low in ("🏭 کارگاه صنعتی", "🏭 صنعت و کارگاه", "📜 صدور بیانیه", "📜 قوانین و بیانیه‌ها", "🌍 نقشه جهان", "🎁 دعوت دوستان", "بخش محدود بازی"):
             await safe_answer(message, "⛔ این قابلیت در نسخه فعلی به‌دلیل محدودیت قابل اجرا نیست. دکمه آن برای حفظ ساختار منو باقی مانده است.")
         elif low in ("اخبار",):
             await news(message)
