@@ -2168,10 +2168,12 @@ def register_handlers(bot, app_ctx: dict):
                         pass
                     # Always answer in private (not group)
                     try:
-                        await _dm_user(bot, pid, str(msg), main_kb(owner))
+                        sent = await _dm_user(bot, pid, str(msg), main_kb(owner))
+                        if not sent:
+                            await reply(message, str(msg), main_kb(owner))
                     except Exception:
                         log.exception("statement dm reply")
-                        await reply(message, msg, main_kb(owner))
+                        await reply(message, str(msg), main_kb(owner))
                     return
                 if kind == "aid_oil_amount":
                     try:
