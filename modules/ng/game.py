@@ -7530,7 +7530,7 @@ class Game:
         for ch in ("\u200e", "\u200f", "\u200c", "\ufeff"):
             ref = ref.replace(ch, "")
         low = ref.lower()
-        if "t.me/" in low or "ble.ir/" in low:
+        if any(host_name in low for host_name in ("t.me/", "ble.ir/", "rubika.ir/", "splus.ir/")):
             part = ref.rstrip("/").split("/")[-1]
             if part.startswith("+"):
                 raise GameError("لینک دعوت خصوصی پشتیبانی نمی‌شود. @یوزرنیم یا آیدی عددی بفرستید.")
@@ -8974,7 +8974,7 @@ class Game:
                 )
                 uname = getattr(chat, "username", None)
                 if uname:
-                    invite = "https://ble.ir/" + str(uname).lstrip("@")
+                    invite = f"https://{host}/" + str(uname).lstrip("@")
                 ctype = str(getattr(chat, "type", None) or getattr(chat, "chat_type", None) or "").lower()
                 if "channel" in ctype:
                     kind = "channel"
