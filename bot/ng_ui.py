@@ -510,6 +510,28 @@ async def reply(msg, text, kb=None, bot=None):
     bot = bot or getattr(msg, "bot", None)
     chat_id = _extract_chat_id(msg)
 
+    # Rubika: preserve its string chat_id and retry without keyboard if the
+    # platform rejects the rendered keypad. Other platforms keep the legacy path.
+    if (
+        bot is not None
+        and getattr(bot, "platform", None) == "rubika"
+        and chat_id is not None
+        and hasattr(bot, "send_message")
+    ):
+        rubika_chat = str(chat_id)
+        try:
+            await bot.send_message(rubika_chat, body, reply_markup=markup)
+            return
+        except Exception:
+            log.exception("Rubika send_message with markup failed chat_id=%s", rubika_chat)
+            if markup is not None:
+                try:
+                    await bot.send_message(rubika_chat, body)
+                    log.warning("Rubika plain-text fallback succeeded chat_id=%s", rubika_chat)
+                    return
+                except Exception:
+                    log.exception("Rubika plain-text fallback failed chat_id=%s", rubika_chat)
+
     # 1) bot.send_message — try int and str chat ids (Rubika needs str often)
     if bot is not None and chat_id is not None and hasattr(bot, "send_message"):
         candidates = []
