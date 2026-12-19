@@ -9076,7 +9076,7 @@ def register_handlers(bot, app_ctx: dict):
     except Exception:
         pass
 
-    is_peyk = hasattr(bot, "message") and hasattr(bot, "callback_query") and not hasattr(bot, "listen")
+    is_peyk = plat_name in ("telegram", "splus", "rubika") or (hasattr(bot, "message") and hasattr(bot, "callback_query") and not hasattr(bot, "listen"))
     bound = False
     if is_peyk:
         try:
