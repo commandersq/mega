@@ -23,6 +23,8 @@ from modules.diplomacy.aid import AidService, AidError
 from modules.markets.service import MarketService, MarketError, CATEGORY_FA, LIMITED_CATEGORIES
 from bot.keyboards.main_menu import (main_menu_text, countries_page_text, management_help, main_menu_keyboard, more_menu_keyboard, country_menu_keyboard, countries_page_keyboard)
 from bot.handlers.start import WELCOME
+from modules.ng.game import Game
+from bot.ng_handlers import register_ng_handlers
 
 log = logging.getLogger("worldwar.world")
 ROOT = Path(__file__).resolve().parent
@@ -31,10 +33,27 @@ MIGRATIONS = (
     "002_player_briefing.sql",
     "003_country_management.sql",
     "004_safe_trade.sql",
+    "004_phase4_economy.sql",
     "005_safe_market.sql",
     "006_safe_alliances.sql",
     "007_peace_diplomacy.sql",
     "008_support_tickets.sql",
+    "010_new_generation.sql",
+    "011_workshop_npt_settings.sql",
+    "012_war_test_membership.sql",
+    "013_membership_cache_nuke.sql",
+    "014_owner_panel_users.sql",
+    "015_military_catalog_note.sql",
+    "016_cyber_defense.sql",
+    "017_alliances_referral_owner_away.sql",
+    "018_alliance_system_v2.sql",
+    "019_defense_wear_double_hp.sql",
+    "019_fast_attack_cd.sql",
+    "020_country_control.sql",
+    "021_finance_ops.sql",
+    "022_equipment_stats.sql",
+    "024_donations_owners_snapshots.sql",
+    "025_anonymous_hacker.sql",
 )
 SEED_PATH = ROOT / "data" / "countries" / "seed_2020.json"
 
@@ -209,7 +228,34 @@ async def bootstrap_world(pool):
     await market.ensure_seed()
     ai = AIEngine(db, world, management)
     ticker = WorldTicker(db, world, ai, market=market, interval_seconds=300)
-    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market, "news": news_service, "alliances": alliances, "peace": peace, "support": support, "aid": aid, "ticker": ticker}
+    # NG Game core (reference World War systems, without legendary/paid-shop)
+    owner_id = 0
+    try:
+        import os
+        owner_id = int(os.getenv("OWNER_ID") or 0)
+    except Exception:
+        owner_id = 0
+    game = Game(db, owner_id=owner_id)
+    try:
+        await game.bootstrap()
+        log.info("NG Game bootstrap complete")
+    except Exception:
+        log.exception("NG Game bootstrap failed (non-fatal for legacy runtime)")
+    return {
+        "db": db,
+        "world": world,
+        "economy": economy,
+        "management": management,
+        "trade": trade,
+        "market": market,
+        "news": news_service,
+        "alliances": alliances,
+        "peace": peace,
+        "support": support,
+        "aid": aid,
+        "ticker": ticker,
+        "game": game,
+    }
 
 
 async def _identity(pool, platform, message, *, count_start=False):
@@ -422,6 +468,24 @@ def register_world_handlers(bot, pool, world, settings):
             await safe_answer(message, "ابتدا از دکمه «🗺 انتخاب کشور» یک کشور انتخاب کن.", reply_markup=main_menu_keyboard(_is_owner(message)))
             return
         await safe_answer(message, await management.dashboard(code), reply_markup=country_menu_keyboard())
+
+    
+    # --- NG (reference) menus & callbacks via Peyk ---
+    game = world.get("game")
+    if game is not None:
+        def _owner_msg(message):
+            try:
+                uid = getattr(getattr(message, "from_user", None), "id", None)
+                if uid is None:
+                    return False
+                return game.is_owner(int(uid)) or str(uid) == str(settings.get("owner_id") or "")
+            except Exception:
+                return False
+        try:
+            register_ng_handlers(bot, game, settings, is_owner_fn=_owner_msg)
+            log.info("NG handlers registered for platform=%s", settings.get("platform"))
+        except Exception:
+            log.exception("register_ng_handlers failed")
 
     @bot.command("start")
     async def start(message):
