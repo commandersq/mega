@@ -57,8 +57,14 @@ def _token(local, platform):
     }
     return _value(local, names[platform]) or _token_from_map(local, platform)
 
-def _owner_id(local):
-    raw = _value(local, ("OWNER_ID", "OWNER_IDS"), 0)
+def _owner_id(local, platform):
+    names = {
+        "bale": ("BALE_OWNER_ID", "OWNER_ID", "OWNER_IDS"),
+        "splus": ("SPLUS_OWNER_ID", "SOROUSH_OWNER_ID", "OWNER_ID", "OWNER_IDS"),
+        "rubika": ("RUBIKA_OWNER_ID", "OWNER_ID", "OWNER_IDS"),
+        "telegram": ("TELEGRAM_OWNER_ID", "OWNER_ID", "OWNER_IDS"),
+    }
+    raw = _value(local, names[platform], 0)
     if isinstance(raw, (list, tuple, set)):
         raw = next(iter(raw), 0)
     if isinstance(raw, str):
@@ -77,8 +83,6 @@ def load_runtime_configs():
     configs = {}
     missing = []
     bot_name = str(_value(local, ("BOT_NAME",), "WORLD WAR") or "WORLD WAR")
-    owner_id = _owner_id(local)
-
     for platform in PLATFORMS:
         token = _token(local, platform)
         if not token:
@@ -88,7 +92,7 @@ def load_runtime_configs():
             "platform": platform,
             "token": str(token).strip(),
             "database_url": str(database_url).strip(),
-            "owner_id": owner_id,
+            "owner_id": _owner_id(local, platform),
             "bot_name": bot_name,
         }
 

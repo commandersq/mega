@@ -17,6 +17,7 @@ from modules.trade.service import TradeService, TradeError
 from modules.news.service import NewsService
 from modules.diplomacy.alliances import AllianceService, AllianceError
 from modules.diplomacy.peace import PeaceService, PeaceError
+from modules.support.service import SupportService, TicketError
 from modules.markets.service import MarketService, MarketError, CATEGORY_FA, LIMITED_CATEGORIES
 from bot.keyboards.main_menu import main_menu_text, countries_page_text, management_help
 from bot.handlers.start import WELCOME
@@ -31,6 +32,7 @@ MIGRATIONS = (
     "005_safe_market.sql",
     "006_safe_alliances.sql",
     "007_peace_diplomacy.sql",
+    "008_support_tickets.sql",
 )
 SEED_PATH = ROOT / "data" / "countries" / "seed_2020.json"
 
@@ -200,10 +202,11 @@ async def bootstrap_world(pool):
     news_service = NewsService(db, world)
     alliances = AllianceService(db)
     peace = PeaceService(db)
+    support = SupportService(db)
     await market.ensure_seed()
     ai = AIEngine(db, world, management)
     ticker = WorldTicker(db, world, ai, market=market, interval_seconds=300)
-    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market, "news": news_service, "alliances": alliances, "peace": peace, "ticker": ticker}
+    return {"db": db, "world": world, "economy": economy, "management": management, "trade": trade, "market": market, "news": news_service, "alliances": alliances, "peace": peace, "support": support, "ticker": ticker}
 
 
 async def _identity(pool, platform, message, *, count_start=False):
@@ -296,6 +299,18 @@ def register_world_handlers(bot, pool, world, settings):
     news_service = world["news"]
     alliances = world["alliances"]
     peace = world["peace"]
+    support = world["support"]
+
+    def _external_id(message):
+        user = getattr(message, "from_user", None)
+        value = getattr(message, "sender_id", None)
+        if value is None and user is not None:
+            value = getattr(user, "id", None)
+        return str(value) if value is not None else ""
+
+    def _is_owner(message):
+        owner = str(settings.get("owner_id") or "")
+        return bool(owner) and _external_id(message) == owner
 
     async def get_pid(message):
         return (await _identity(pool, settings["platform"], message))[0]
@@ -548,6 +563,132 @@ def register_world_handlers(bot, pool, world, settings):
         except AllianceError as exc:
             await safe_answer(message, f"❌ {exc}")
 
+    @bot.command("admin")
+    async def admin_panel(message):
+        if not _is_owner(message):
+            await safe_answer(message, "⛔ دسترسی ندارید.")
+            return
+        players = await db.fetchval("SELECT COUNT(*) FROM players WHERE is_active=1")
+        countries = await db.fetchval("SELECT COUNT(*) FROM countries")
+        tickets = await db.fetchval("SELECT COUNT(*) FROM ww_support_tickets WHERE platform=$1 AND status='open'", (settings["platform"],))
+        await safe_answer(
+            message,
+            "🛠 پنل مدیریت WORLD WAR\n\n"
+            f"بازیکنان فعال: {players}\nکشورها: {countries}\nدرخواست‌های باز این پیام‌رسان: {tickets}\n\n"
+            "/admin-tickets — درخواست‌های پشتیبانی\n"
+            "/admin-reply ID TEXT — پاسخ به درخواست\n"
+            "/admin-close-ticket ID — بستن درخواست"
+        )
+
+    @bot.command("ticket")
+    async def ticket_create(message):
+        pid = await get_pid(message)
+        body = (getattr(message, "text", "") or "").split(maxsplit=1)
+        if len(body) < 2:
+            await safe_answer(message, "نمونه: /ticket مشکل ورود | توضیح کامل مشکل")
+            return
+        raw = body[1]
+        if "|" in raw:
+            subject, detail = raw.split("|", 1)
+        else:
+            subject, detail = "درخواست پشتیبانی", raw
+        try:
+            await safe_answer(message, await support.create(pid, settings["platform"], _external_id(message), subject, detail))
+        except TicketError as exc:
+            await safe_answer(message, f"❌ {exc}")
+
+    @bot.command("mytickets")
+    async def my_tickets(message):
+        pid = await get_pid(message)
+        rows = await support.list_user(pid)
+        if not rows:
+            await safe_answer(message, "درخواستی ثبت نکرده‌ای.")
+            return
+        lines = ["🎫 درخواست‌های من", ""]
+        for row in rows:
+            lines.append(f"#{row['id']} | {row['subject']} | {row['status']}")
+        lines.append("")
+        lines.append("مشاهده: /ticket-view ID")
+        await safe_answer(message, "\n".join(lines)[:3500])
+
+    @bot.command("ticket-view")
+    async def ticket_view(message):
+        pid = await get_pid(message)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            if _is_owner(message):
+                row, msgs = await support.get(int(parts[1]), platform=settings["platform"])
+            else:
+                row, msgs = await support.get(int(parts[1]), pid=pid, platform=settings["platform"])
+            lines = [f"🎫 درخواست #{row['id']} — {row['subject']} ({row['status']})", ""]
+            for item in msgs:
+                lines.append(f"[{item['sender_role']}] {item['body']}")
+            await safe_answer(message, "\n".join(lines)[:3500])
+        except (TicketError, ValueError, IndexError) as exc:
+            await safe_answer(message, f"❌ {exc}")
+
+    @bot.command("ticket-reply")
+    async def ticket_reply(message):
+        pid = await get_pid(message)
+        parts = (getattr(message, "text", "") or "").split(maxsplit=2)
+        try:
+            if len(parts) < 3:
+                raise TicketError("نمونه: /ticket-reply ID متن پاسخ")
+            await safe_answer(message, await support.reply(int(parts[1]), pid, settings["platform"], parts[2], "player"))
+        except (TicketError, ValueError) as exc:
+            await safe_answer(message, f"❌ {exc}")
+
+    @bot.command("ticket-close")
+    async def ticket_close(message):
+        pid = await get_pid(message)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            await safe_answer(message, await support.close(int(parts[1]), pid, settings["platform"]))
+        except (TicketError, ValueError, IndexError) as exc:
+            await safe_answer(message, f"❌ {exc}")
+
+    @bot.command("admin-tickets")
+    async def admin_tickets(message):
+        if not _is_owner(message):
+            await safe_answer(message, "⛔ دسترسی ندارید.")
+            return
+        rows = await support.list_open(settings["platform"])
+        if not rows:
+            await safe_answer(message, "درخواست پشتیبانی بازی وجود ندارد.")
+            return
+        lines = ["🎫 درخواست‌های باز", ""]
+        for row in rows:
+            lines.append(f"#{row['id']} | player={row['player_id']} | {row['subject']}")
+        lines.append("")
+        lines.append("برای مشاهده: /ticket-view ID")
+        await safe_answer(message, "\n".join(lines)[:3500])
+
+    @bot.command("admin-reply")
+    async def admin_reply(message):
+        if not _is_owner(message):
+            await safe_answer(message, "⛔ دسترسی ندارید.")
+            return
+        pid = await get_pid(message)
+        parts = (getattr(message, "text", "") or "").split(maxsplit=2)
+        try:
+            if len(parts) < 3:
+                raise TicketError("نمونه: /admin-reply ID متن پاسخ")
+            await safe_answer(message, await support.reply(int(parts[1]), pid, settings["platform"], parts[2], "admin"))
+        except (TicketError, ValueError) as exc:
+            await safe_answer(message, f"❌ {exc}")
+
+    @bot.command("admin-close-ticket")
+    async def admin_close_ticket(message):
+        if not _is_owner(message):
+            await safe_answer(message, "⛔ دسترسی ندارید.")
+            return
+        pid = await get_pid(message)
+        parts = (getattr(message, "text", "") or "").split()
+        try:
+            await safe_answer(message, await support.close(int(parts[1]), pid, settings["platform"], admin=True))
+        except (TicketError, ValueError, IndexError) as exc:
+            await safe_answer(message, f"❌ {exc}")
+
     @bot.command("peace")
     async def peace_menu(message):
         pid = await get_pid(message)
@@ -768,6 +909,8 @@ def register_world_handlers(bot, pool, world, settings):
             await show_alliances(message)
         elif low in ("صلح", "دیپلماسی"):
             await peace_menu(message)
+        elif low in ("پشتیبانی", "تیکت"):
+            await safe_answer(message, "🎫 پشتیبانی\nثبت درخواست: /ticket SUBJECT | MESSAGE\nدرخواست‌های من: /mytickets\nمشاهده: /ticket-view ID\nپاسخ: /ticket-reply ID TEXT")
         elif low.startswith("پیشنهاد صلح "):
             pid = await get_pid(message)
             country = await _player_country(db, pid)
