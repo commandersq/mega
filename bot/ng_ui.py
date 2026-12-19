@@ -1615,7 +1615,8 @@ def register_handlers(bot, app_ctx: dict):
                             return ik([rows])
                     try:
                         row = await game.channel_rewards.create_raffle(
-                            pid, rkind, float(int(amt)), cap, bot=bot, kb_factory=_rkb
+                            pid, rkind, float(int(amt)), cap, bot=bot, kb_factory=_rkb,
+                            platform=(app_ctx.get("platform") or (app_ctx.get("settings") or {}).get("platform")),
                         )
                         await _clear_pending(game, pid)
                         await reply(
