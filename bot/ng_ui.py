@@ -510,48 +510,63 @@ async def reply(msg, text, kb=None, bot=None):
     bot = bot or getattr(msg, "bot", None)
     chat_id = _extract_chat_id(msg)
 
-    # Rubika's Update.chat_id is the conversation GUID (b0... for private
-    # bot chats). sender_id (u0...) identifies the human account and MUST NOT
-    # be used as the sendMessage destination. Peyk normalizes Update.chat_id
-    # into Message.chat_id / Message.chat.id; keep that opaque string intact.
+    # Rubika's Update.chat_id is the conversation GUID (b0...). Keep it
+    # opaque and never substitute sender_id (u0...). Rubika has its own send
+    # queue; do not fall through to the generic sender after a Rubika failure.
     if (
         bot is not None
         and getattr(bot, "platform", None) == "rubika"
         and hasattr(bot, "send_message")
     ):
         rubika_chat = getattr(msg, "chat_id", None) or chat_id
-        if rubika_chat is not None:
-            rubika_chat = str(rubika_chat)
-            rubika_sender = _uid(msg, "rubika")
-            log.info(
-                "Rubika reply target chat_id=%s sender_id=%s",
-                rubika_chat,
-                rubika_sender,
+        if rubika_chat is None:
+            log.error("Rubika reply skipped: update has no chat_id")
+            return
+        rubika_chat = str(rubika_chat)
+        rubika_sender = _uid(msg, "rubika")
+        log.info(
+            "Rubika reply target chat_id=%s sender_id=%s",
+            rubika_chat,
+            rubika_sender,
+        )
+        try:
+            await bot.send_message(rubika_chat, body, reply_markup=markup)
+            return
+        except Exception as exc:
+            raw = getattr(exc, "raw", None)
+            raw_status = (
+                str(raw.get("status") or raw.get("code") or "").upper()
+                if isinstance(raw, dict)
+                else ""
             )
-            try:
-                await bot.send_message(rubika_chat, body, reply_markup=markup)
-                return
-            except Exception as exc:
-                log.exception(
-                    "Rubika send_message with markup failed chat_id=%s api_code=%s api_message=%s api_raw=%r",
+            if raw_status in {"TOO_REQUESTS", "TOO_MANY_REQUESTS", "429"}:
+                log.error(
+                    "Rubika reply stopped after rate-limit handling; no fallback request sent "
+                    "chat_id=%s raw=%r",
                     rubika_chat,
-                    getattr(exc, "error_code", None),
-                    getattr(exc, "error_message", None),
-                    getattr(exc, "raw", None),
+                    raw,
                 )
-                if markup is not None:
-                    try:
-                        await bot.send_message(rubika_chat, body)
-                        log.warning("Rubika plain-text fallback succeeded chat_id=%s", rubika_chat)
-                        return
-                    except Exception as fallback_exc:
-                        log.exception(
-                            "Rubika plain-text fallback failed chat_id=%s api_code=%s api_message=%s api_raw=%r",
-                            rubika_chat,
-                            getattr(fallback_exc, "error_code", None),
-                            getattr(fallback_exc, "error_message", None),
-                            getattr(fallback_exc, "raw", None),
-                        )
+                return
+            log.warning(
+                "Rubika send with markup failed; trying plain text only for non-rate-limit error "
+                "chat_id=%s api_code=%s api_raw=%r",
+                rubika_chat,
+                getattr(exc, "error_code", None),
+                raw,
+            )
+            if markup is not None:
+                try:
+                    await bot.send_message(rubika_chat, body)
+                    log.info("Rubika plain-text fallback succeeded chat_id=%s", rubika_chat)
+                except Exception as fallback_exc:
+                    log.exception(
+                        "Rubika plain-text fallback failed; no generic retry will be attempted "
+                        "chat_id=%s api_code=%s api_raw=%r",
+                        rubika_chat,
+                        getattr(fallback_exc, "error_code", None),
+                        getattr(fallback_exc, "raw", None),
+                    )
+            return
 
     # 1) bot.send_message — try int and str chat ids (Rubika needs str often)
     if bot is not None and chat_id is not None and hasattr(bot, "send_message"):
