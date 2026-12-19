@@ -1327,6 +1327,74 @@ def register_handlers(bot, app_ctx: dict):
                             return
                 except Exception:
                     log.exception("staff pending")
+                if kind == "set_platform_channel":
+                    if text in ("لغو", "cancel", "/cancel", "❌ انصراف", "انصراف"):
+                        await _clear_pending(game, pid)
+                        await reply(message, "لغو شد.", ik([[("📢 کانال/گروه‌ها", "ng:ochans")], [("🏠 خانه", "ng:home")]]))
+                        return
+                    if not owner:
+                        await _clear_pending(game, pid)
+                        await reply(message, "فقط مالک.", main_kb(owner))
+                        return
+                    kind_ch = (st.get("kind_ch") or st.get("channel_kind") or st.get("data_kind"))
+                    # pending stores kind inside extra as "kind" for channel type may collide - read from st
+                    ch_kind = st.get("channel_kind") or st.get("pkind") or st.get("kind_target")
+                    # We saved {"kind": announce|log|chat, "platform": ...} but "kind" is overwritten by pending kind
+                    # Recover from data_json fields set via **extra: kind becomes set_platform_channel; channel type in extra
+                    ch_kind = st.get("channel_kind") or st.get("ctype")
+                    # From _set_pending(..., kind="set_platform_channel", channel_kind=..., platform=...)
+                    ch_kind = st.get("channel_kind") or st.get("ctype") or st.get("target_kind")
+                    # Look for announce/log/chat in st values
+                    for k, v in (st or {}).items():
+                        if str(v) in ("announce", "log", "chat"):
+                            ch_kind = str(v)
+                            break
+                    plat = st.get("platform") or app_ctx.get("platform") or "bale"
+                    # Resolve chat id from forward or text
+                    chat_ref = None
+                    title = None
+                    # forward: message.forward_from_chat / forward_origin
+                    for attr in ("forward_from_chat", "sender_chat", "forward_origin"):
+                        obj = getattr(message, attr, None)
+                        if obj is None:
+                            continue
+                        # origin may nest chat
+                        chat_obj = obj
+                        if hasattr(obj, "chat"):
+                            chat_obj = getattr(obj, "chat", None) or obj
+                        cid = getattr(chat_obj, "id", None)
+                        if cid is None and isinstance(chat_obj, dict):
+                            cid = chat_obj.get("id")
+                        if cid is not None:
+                            chat_ref = str(cid)
+                            title = getattr(chat_obj, "title", None) or getattr(chat_obj, "username", None)
+                            if isinstance(chat_obj, dict):
+                                title = chat_obj.get("title") or chat_obj.get("username")
+                            break
+                    if not chat_ref:
+                        chat_ref = (text or "").strip()
+                    if not chat_ref:
+                        await reply(message, "آیدی یا فوروارد معتبر بفرستید.", ik([[("❌ انصراف", "ng:ochans")]]))
+                        return
+                    try:
+                        msg_ok = await game.set_platform_channel(pid, str(plat), str(ch_kind), chat_ref, title=str(title or ""))
+                        await _clear_pending(game, pid)
+                        # best-effort membership note
+                        note = (
+                            chr(10) + chr(10)
+                            + "⚠️ مطمئن شوید ربات در آن کانال/گروه عضو و ادمین است."
+                        )
+                        await reply(
+                            message,
+                            msg_ok + note,
+                            ik([[("📢 کانال/گروه‌ها", "ng:ochans")], [("🏠 خانه", "ng:home")]]),
+                        )
+                    except GameError as e:
+                        await reply(message, f"❌ {e}", ik([[("📢 کانال/گروه‌ها", "ng:ochans")]]))
+                    except Exception as e:
+                        log.exception("set_platform_channel")
+                        await reply(message, f"❌ {e}", ik([[("📢 کانال/گروه‌ها", "ng:ochans")]]))
+                    return
                 if kind == "ws_atom_batch_qty":
                     if not code:
                         await _clear_pending(game, pid)

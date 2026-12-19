@@ -810,29 +810,39 @@ class Game:
             log.exception("deliver_to_player %s", pid)
             return False
 
-    async def deliver_to_log_group(self, text: str) -> bool:
+    async def deliver_to_log_group(self, text: str, platform: str | None = None) -> bool:
         bots = getattr(self, "_bots_by_platform", {}) or {}
-        bot = bots.get("bale") or getattr(self, "_bot_ref", None)
-        if bot is None:
-            for b in bots.values():
-                bot = b
-                break
-        if not bot or not hasattr(bot, "send_message"):
-            return False
-        dest = None
-        try:
-            dest = await self.get_log_group()
-        except Exception:
+        # Prefer platform bot if specified, else try each platform with its own log channel
+        platforms = []
+        if platform:
+            platforms = [str(platform).lower()]
+        else:
+            platforms = list(bots.keys()) or ["bale"]
+        body = str(text)[:3500]
+        ok = False
+        for plat in platforms:
+            bot = bots.get(plat) or getattr(self, "_bot_ref", None)
+            if not bot or not hasattr(bot, "send_message"):
+                continue
             dest = None
-        dest = (str(dest).strip() if dest else "") or "@tarikhcheww3"
-        if "warworld3" in dest.lower().replace("@", ""):
-            dest = "@tarikhcheww3"
-        try:
-            await bot.send_message(dest, str(text)[:3500])
-            return True
-        except Exception:
-            log.exception("deliver_to_log_group %s", dest)
-            return False
+            try:
+                dest = await self.get_platform_channel(plat, "log")
+            except Exception:
+                dest = None
+            if not dest:
+                try:
+                    dest = await self.get_log_group()
+                except Exception:
+                    dest = None
+            dest = (str(dest).strip() if dest else "") or ""
+            if not dest:
+                continue
+            try:
+                await bot.send_message(dest, body)
+                ok = True
+            except Exception:
+                log.exception("deliver_to_log_group plat=%s dest=%s", plat, dest)
+        return ok
 
     async def announce_staff(self, text: str, *, also_log_group: bool = True) -> None:
         body = str(text)[:3500]
@@ -7224,16 +7234,145 @@ class Game:
         except Exception:
             log.exception("clear_user_pending")
 
-    async def get_main_group(self) -> str:
-        """Primary game group (config MAIN_GROUP). Statements always post here."""
+
+    async def ensure_platform_channels_schema(self) -> None:
+        try:
+            await self.db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS ng_platform_channels (
+                    platform TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    chat_id TEXT NOT NULL,
+                    title TEXT,
+                    updated_at TEXT,
+                    PRIMARY KEY (platform, kind)
+                )
+                """
+            )
+        except Exception:
+            log.exception("ensure_platform_channels_schema")
+
+    async def get_platform_channel(self, platform: str, kind: str) -> str | None:
+        await self.ensure_platform_channels_schema()
+        platform = str(platform or "bale").lower()
+        kind = str(kind or "").lower()
+        row = await self.db.fetchrow(
+            "SELECT chat_id FROM ng_platform_channels WHERE platform=$1 AND kind=$2",
+            (platform, kind),
+        )
+        if row and row.get("chat_id"):
+            return str(row["chat_id"]).strip()
+        return None
+
+    async def list_platform_channels(self, platform: str) -> dict:
+        await self.ensure_platform_channels_schema()
+        platform = str(platform or "bale").lower()
+        rows = await self.db.fetch(
+            "SELECT kind, chat_id, title FROM ng_platform_channels WHERE platform=$1",
+            (platform,),
+        )
+        out = {"announce": None, "log": None, "chat": None}
+        for r in rows or []:
+            k = str(r.get("kind") or "")
+            if k in out:
+                out[k] = {"chat_id": r.get("chat_id"), "title": r.get("title")}
+        return out
+
+    def normalize_chat_ref(self, raw: str) -> str:
+        s = (raw or "").strip()
+        for ch in ("\u200c", "\u200f", "\u200e", " "):
+            s = s.replace(ch, "")
+        s = s.strip()
+        if not s:
+            raise GameError("شناسه خالی است.")
+        # numeric chat id (possibly negative)
+        if s.lstrip("-").isdigit():
+            return s
+        if s.startswith("@"):
+            return s
+        # plain username
+        if s.replace("_", "").isalnum():
+            return "@" + s
+        # t.me / ble.ir links
+        low = s.lower()
+        for prefix in ("https://t.me/", "http://t.me/", "t.me/", "https://ble.ir/", "http://ble.ir/", "ble.ir/"):
+            if low.startswith(prefix):
+                part = s.split(prefix, 1)[-1].split("?")[0].strip("/")
+                if part:
+                    return "@" + part.lstrip("@")
+        return s
+
+    async def set_platform_channel(self, actor: int, platform: str, kind: str, raw: str, title: str | None = None) -> str:
+        if not self.is_owner(int(actor)):
+            raise GameError("مجاز نیستید")
+        kind = str(kind or "").lower()
+        if kind not in ("announce", "log", "chat"):
+            raise GameError("نوع کانال نامعتبر است.")
+        platform = str(platform or "bale").lower()
+        chat_id = self.normalize_chat_ref(raw)
+        await self.ensure_platform_channels_schema()
+        now = datetime.now(timezone.utc).isoformat()
+        row = await self.db.fetchrow(
+            "SELECT platform FROM ng_platform_channels WHERE platform=$1 AND kind=$2",
+            (platform, kind),
+        )
+        if row:
+            await self.db.execute(
+                """
+                UPDATE ng_platform_channels
+                SET chat_id=$1, title=$2, updated_at=$3
+                WHERE platform=$4 AND kind=$5
+                """,
+                (chat_id, title or "", now, platform, kind),
+            )
+        else:
+            await self.db.execute(
+                """
+                INSERT INTO ng_platform_channels (platform, kind, chat_id, title, updated_at)
+                VALUES ($1,$2,$3,$4,$5)
+                """,
+                (platform, kind, chat_id, title or "", now),
+            )
+        # sync legacy fields for this process when matching kinds
+        if kind == "log":
+            self.log_group_id = chat_id
+            try:
+                await self.db.execute(
+                    "UPDATE world_meta SET log_group_id=$1 WHERE id=1", (chat_id,)
+                )
+            except Exception:
+                pass
+        if kind == "chat":
+            self.group_id = chat_id
+            try:
+                await self.db.execute(
+                    "UPDATE world_meta SET main_group_id=$1 WHERE id=1", (chat_id,)
+                )
+            except Exception:
+                pass
+        labels = {"announce": "کانال اطلاع‌رسانی", "log": "کانال لاگ", "chat": "گروه چت/بیانیه"}
+        return f"✅ {labels.get(kind, kind)} برای پلتفرم «{platform}» ثبت شد:\n`{chat_id}`"
+
+    async def get_main_group(self, platform: str | None = None) -> str:
+        """Primary chat group for statements (per-platform if configured)."""
+        if platform:
+            try:
+                ch = await self.get_platform_channel(platform, "chat")
+                if ch:
+                    return ch
+            except Exception:
+                log.exception("get_main_group platform")
         return str(self.group_id or "").strip()
 
-    async def get_log_group(self) -> str:
-        """History/log group for non-statement public logs.
-
-        Default: @tarikhcheww3. Never returns the main game group (@warworld3).
-        Statements must use get_main_group() / log_chat_targets instead.
-        """
+    async def get_log_group(self, platform: str | None = None) -> str:
+        """History/log group for non-statement public logs (per-platform if set)."""
+        if platform:
+            try:
+                ch = await self.get_platform_channel(platform, "log")
+                if ch:
+                    return ch
+            except Exception:
+                log.exception("get_log_group platform")
         default = "@tarikhcheww3"
         try:
             from config import LOG_GROUP as _CFG_LOG
