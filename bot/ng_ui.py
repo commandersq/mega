@@ -937,23 +937,35 @@ PRIVATE_ONLY_HINT = (
 )
 
 
-async def _dm_user(bot, pid: int, text: str, kb=None) -> None:
-    """Send private message only; never post into a group."""
+async def _dm_user(bot, pid: int, text: str, kb=None) -> bool:
+    """Send a private reply using the platform's external user ID."""
     if not pid or not bot or not hasattr(bot, "send_message"):
-        return
+        return False
+    try:
+        from bot.platform_ids import decode_pid
+        raw_pid = int(pid)
+        # Player IDs are stored internally with a platform namespace. Bot APIs
+        # expect the original external ID, not that internal database ID.
+        chat_id = decode_pid(raw_pid)[1] if raw_pid >= 10**14 else raw_pid
+    except Exception:
+        log.exception("dm_user resolve platform id pid=%s", pid)
+        return False
+
     body = str(text)[:3500]
     markup = markup_to_peyk(kb) if kb is not None else None
     try:
-        await bot.send_message(int(pid), body, reply_markup=markup)
-        return
+        await bot.send_message(chat_id, body, reply_markup=markup)
+        return True
     except TypeError:
         try:
-            await bot.send_message(int(pid), body, components=kb)
-            return
+            await bot.send_message(chat_id, body, components=kb)
+            return True
         except Exception:
-            log.exception("dm_user %s", pid)
+            log.exception("dm_user send pid=%s chat_id=%s", pid, chat_id)
+            return False
     except Exception:
-        log.exception("dm_user %s", pid)
+        log.exception("dm_user send pid=%s chat_id=%s", pid, chat_id)
+        return False
 
 
 
