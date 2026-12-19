@@ -56,6 +56,7 @@ MIGRATIONS = (
     "024_donations_owners_snapshots.sql",
     "025_anonymous_hacker.sql",
     "026_platform_player_ids_bigint.sql",
+    "027_platform_forced_membership.sql",
 )
 SEED_PATH = ROOT / "data" / "countries" / "seed_2020.json"
 
