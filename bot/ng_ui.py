@@ -1535,8 +1535,7 @@ def register_handlers(bot, app_ctx: dict):
                             return ik([rows])
                     try:
                         row = await game.channel_rewards.create_giveaway(
-                            pid, gkind, amount, cap, bot=bot, kb_factory=_gkb
-                        )
+                            pid, gkind, amount, cap, bot=bot, kb_factory=_gkb, platform=(app_ctx.get('platform') or (app_ctx.get('settings') or {}).get('platform')))
                         await _clear_pending(game, pid)
                         await reply(
                             message,
@@ -1568,8 +1567,7 @@ def register_handlers(bot, app_ctx: dict):
                             return ik([rows])
                     try:
                         row = await game.channel_rewards.create_giveaway(
-                            pid, gkind, amount, cap, bot=bot, channel=ch, kb_factory=_gkb
-                        )
+                            pid, gkind, amount, cap, bot=bot, channel=ch, kb_factory=_gkb, platform=(app_ctx.get('platform') or (app_ctx.get('settings') or {}).get('platform')))
                         await _clear_pending(game, pid)
                         await reply(message, f"✅ جایزه #{row.get('id')} منتشر شد در {row.get('channel_id')}", main_kb(owner))
                     except ChannelRewardError as e:
@@ -1650,8 +1648,7 @@ def register_handlers(bot, app_ctx: dict):
                             return ik([rows])
                     try:
                         row = await game.channel_rewards.create_raffle(
-                            pid, rkind, amount, cap, bot=bot, channel=ch, kb_factory=_rkb
-                        )
+                            pid, rkind, amount, cap, bot=bot, channel=ch, kb_factory=_rkb, platform=(app_ctx.get('platform') or (app_ctx.get('settings') or {}).get('platform')))
                         await _clear_pending(game, pid)
                         await reply(message, f"✅ قرعه‌کشی #{row.get('id')} در {row.get('channel_id')}", main_kb(owner))
                     except ChannelRewardError as e:
@@ -1943,7 +1940,16 @@ def register_handlers(bot, app_ctx: dict):
                     except Exception as e:
                         log.exception("submit_statement")
                         msg = f"❌ {e}"
-                    await reply(message, msg, main_kb(owner))
+                    try:
+                        await _clear_pending(game, pid)
+                    except Exception:
+                        pass
+                    # Always answer in private (not group)
+                    try:
+                        await _dm_user(bot, pid, str(msg), main_kb(owner))
+                    except Exception:
+                        log.exception("statement dm reply")
+                        await reply(message, msg, main_kb(owner))
                     return
                 if kind == "aid_oil_amount":
                     try:

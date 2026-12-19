@@ -1507,10 +1507,10 @@ class Game:
                 )
             except Exception:
                 log.exception("set base_daily_income on claim")
-        # 10-minute newbie shield: no attacks in or out
+        # 10-day newbie shield: no attacks in or out
         try:
             await self.ensure_newbie_shield_column()
-            shield_until = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+            shield_until = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
             await self.db.execute(
                 "UPDATE ng_countries SET newbie_shield_until=$1 WHERE country_code=$2",
                 (shield_until, code),

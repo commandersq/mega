@@ -276,7 +276,37 @@ class ChannelRewards:
             f"برای شرکت روی دکمه زیر بزن و وارد پیوی ربات شو تا ثبت‌نامت قطعی شود!"
         )
 
+
+    async def resolve_announce_channel(self, bot, raw: str | None = None, platform: str | None = None) -> str:
+        """Prefer per-platform announce channel registered in /owner."""
+        if raw and str(raw).strip():
+            return await self.resolve_channel(bot, raw)
+        plat = str(platform or "").lower().strip() or None
+        try:
+            if self.g and hasattr(self.g, "get_platform_channel"):
+                # try exact platform then common aliases
+                candidates = []
+                if plat:
+                    candidates.append(plat)
+                    if plat == "soroush":
+                        candidates.append("splus")
+                    if plat == "splus":
+                        candidates.append("soroush")
+                candidates.extend(["bale", "telegram", "splus", "rubika"])
+                seen = set()
+                for p in candidates:
+                    if p in seen:
+                        continue
+                    seen.add(p)
+                    ch = await self.g.get_platform_channel(p, "announce")
+                    if ch:
+                        return await self.resolve_channel(bot, ch)
+        except Exception:
+            log.exception("resolve_announce_channel")
+        return await self.resolve_channel(bot, DEFAULT_CHANNEL)
+
     async def resolve_channel(self, bot, raw: str | None = None) -> str:
+
         cand = (raw or DEFAULT_CHANNEL or "").strip()
         if not cand:
             raise ChannelRewardError("شناسه کانال خالی است.")
@@ -626,7 +656,7 @@ class ChannelRewards:
     # ---- Giveaways ----
     async def create_giveaway(
         self, owner_pid: int, kind: str, amount: float, capacity: int,
-        bot=None, channel: str | None = None, kb_factory=None,
+        bot=None, channel: str | None = None, kb_factory=None, platform: str | None = None,
     ) -> dict:
         if not self.g.is_owner(int(owner_pid)):
             raise ChannelRewardError("فقط مالک")
@@ -649,7 +679,7 @@ class ChannelRewards:
             raise ChannelRewardError("ظرفیت باید عدد صحیح مثبت باشد.")
 
         await self.ensure_schema()
-        ch = await self.resolve_channel(bot, channel or DEFAULT_CHANNEL)
+        ch = await self.resolve_announce_channel(bot, channel, platform=platform)
         gid = await self._next_id("ng_channel_giveaways")
         now = self._now()
         item = ATOM_ITEM if kind == "atom" else None
@@ -795,7 +825,7 @@ class ChannelRewards:
         if capacity < 1:
             raise ChannelRewardError("تعداد شرکت‌کنندگان باید عدد صحیح مثبت باشد.")
         await self.ensure_schema()
-        ch = await self.resolve_channel(bot, channel or DEFAULT_CHANNEL)
+        ch = await self.resolve_announce_channel(bot, channel, platform=platform)
         rid = await self._next_id("ng_channel_raffles")
         now = self._now()
         item = item_code or (ATOM_ITEM if kind == "atom" else None)
