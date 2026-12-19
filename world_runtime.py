@@ -392,7 +392,37 @@ def register_world_handlers(bot, pool, world, settings):
 
     @bot.command("profile")
     async def profile(message):
-        await show_country(message)
+        pid = await get_pid(message)
+        row = await db.fetchrow(
+            "SELECT username,display_name,joined_at,country_code,is_active FROM players WHERE player_id=$1",
+            (pid,),
+        )
+        name = (row or {}).get("display_name") or (f"@{row['username']}" if row and row.get("username") else "بازیکن")
+        country = (row or {}).get("country_code")
+        country_name = None
+        if country:
+            c = await db.fetchrow("SELECT name_fa,name_en,flag FROM countries WHERE country_code=$1",(country,))
+            if c:
+                country_name = f"{c.get('flag') or ''} {c.get('name_fa') or c.get('name_en') or country}"
+        await safe_answer(
+            message,
+            f"👤 پروفایل بازیکن\\n\\nنام: {name}\\nشناسه داخلی: {pid}\\n"
+            f"پیام‌رسان: {settings['platform']}\\nکشور: {country_name or 'انتخاب نشده'}\\n"
+            f"وضعیت: {'فعال' if row and row.get('is_active') else 'غیرفعال'}"
+        )
+
+    @bot.command("settings")
+    async def settings_command(message):
+        pid = await get_pid(message)
+        code = await _player_country(db, pid)
+        await safe_answer(
+            message,
+            "⚙️ تنظیمات حساب\\n\\n"
+            f"پیام‌رسان فعال: {settings['platform']}\\n"
+            f"شناسه داخلی بازی: {pid}\\n"
+            f"کشور انتخاب‌شده: {code or 'ندارد'}\\n\\n"
+            "برای تغییر کشور ابتدا باید از مدیریت بازی درخواست آزادسازی ثبت شود."
+        )
 
     @bot.command("management")
     async def management_help_command(message):
@@ -907,6 +937,8 @@ def register_world_handlers(bot, pool, world, settings):
             await management_help_command(message)
         elif low in ("اخبار",):
             await news(message)
+        elif low in ("تنظیمات",):
+            await settings_command(message)
         elif low in ("گزارش کشور", "گزارش اولیه"):
             await report(message)
         elif low in ("روابط خارجی", "اتحادها"):
