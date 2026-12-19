@@ -232,10 +232,39 @@ async def bootstrap_world(pool):
     owner_id = 0
     try:
         import os
-        owner_id = int(os.getenv("OWNER_ID") or 0)
+        import config as _cfg
+        # Prefer bale owner; also accept OWNER_ID env
+        for key in ("OWNER_ID",):
+            if os.getenv(key):
+                owner_id = int(os.getenv(key))
+                break
+        if not owner_id:
+            ids = getattr(_cfg, "OWNER_IDS", {}) or {}
+            for plat in ("bale", "telegram", "splus", "rubika"):
+                raw = str(ids.get(plat) or "").strip()
+                if raw.isdigit() and int(raw) > 0:
+                    owner_id = int(raw)
+                    break
+        if not owner_id:
+            owner_id = int(getattr(_cfg, "OWNER_ID", 0) or 0)
     except Exception:
+        log.exception("resolve owner_id")
         owner_id = 0
     game = Game(db, owner_id=owner_id)
+    # Extra platform owners
+    try:
+        import config as _cfg
+        ids = getattr(_cfg, "OWNER_IDS", {}) or {}
+        extra = set()
+        for raw in ids.values():
+            s = str(raw or "").strip()
+            if s.isdigit() and int(s) > 0:
+                extra.add(int(s))
+        if owner_id:
+            extra.discard(int(owner_id))
+        game._extra_owner_ids = extra
+    except Exception:
+        log.exception("extra owner ids")
     try:
         await game.bootstrap()
         log.info("NG Game bootstrap complete")
@@ -472,20 +501,36 @@ def register_world_handlers(bot, pool, world, settings):
     
     # --- NG (reference) menus & callbacks via Peyk ---
     game = world.get("game")
-    if game is not None:
-        def _owner_msg(message):
-            try:
-                uid = getattr(getattr(message, "from_user", None), "id", None)
-                if uid is None:
-                    return False
-                return game.is_owner(int(uid)) or str(uid) == str(settings.get("owner_id") or "")
-            except Exception:
+    def _owner_msg(message):
+        try:
+            uid = getattr(getattr(message, "from_user", None), "id", None)
+            if uid is None:
+                uid = getattr(message, "sender_id", None)
+            if uid is None:
                 return False
+            uid = int(uid)
+            if game is not None and game.is_owner(uid):
+                return True
+            if str(uid) == str(settings.get("owner_id") or ""):
+                return True
+            try:
+                import config as _cfg
+                for raw in (getattr(_cfg, "OWNER_IDS", {}) or {}).values():
+                    if str(raw).strip() == str(uid):
+                        return True
+            except Exception:
+                pass
+            return False
+        except Exception:
+            return False
+    if game is not None:
         try:
             register_ng_handlers(bot, game, settings, is_owner_fn=_owner_msg)
             log.info("NG handlers registered for platform=%s", settings.get("platform"))
         except Exception:
             log.exception("register_ng_handlers failed")
+    else:
+        log.error("NG Game missing — reply buttons will be limited")
 
     @bot.command("start")
     async def start(message):
@@ -750,6 +795,19 @@ def register_world_handlers(bot, pool, world, settings):
             await safe_answer(message, await alliances.dissolve(pid, country))
         except AllianceError as exc:
             await safe_answer(message, f"❌ {exc}")
+
+    
+    @bot.command("owner")
+    @bot.command("panel")
+    async def owner_panel(message):
+        ng_ui = getattr(bot, "_ng_ui", None)
+        if ng_ui is None:
+            await safe_answer(message, "پنل مالک در دسترس نیست.")
+            return
+        if not _owner_msg(message):
+            await safe_answer(message, "دسترسی ندارید.")
+            return
+        await ng_ui.show_owner(message)
 
     @bot.command("admin")
     async def admin_panel(message):
@@ -1100,13 +1158,14 @@ def register_world_handlers(bot, pool, world, settings):
         text = (getattr(message, "text", None) or "").strip()
         if not text or text.startswith("/"):
             return
-        # NG reply-keyboard labels are owned by bot.ng_handlers
-        try:
-            from bot.ng_handlers import NG_OWNED_TEXTS
-            if text.strip() in NG_OWNED_TEXTS:
-                return
-        except Exception:
-            pass
+        # Prefer NG UI (reference menus). If it handles the label, stop.
+        ng_ui = getattr(bot, "_ng_ui", None)
+        if ng_ui is not None:
+            try:
+                if await ng_ui.handle_text(message, text):
+                    return
+            except Exception:
+                log.exception("ng_ui.handle_text")
         low = text.lower()
         if low in ("منو", "بازگشت", "⬅️ بازگشت به منو"):
             await menu(message)

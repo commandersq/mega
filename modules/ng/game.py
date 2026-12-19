@@ -513,14 +513,17 @@ class Game:
         return ids
 
     async def ensure_un_country(self) -> None:
-        """Ensure UN country exists and is permanently owned by the bot owner."""
-        if not self.owner_id:
-            return
+        """Ensure UN country exists. Owner = current owner_player_id (whoever holds UN).
+
+        Do NOT force-reassign UN to bot owner on every bootstrap.
+        Only assign bot owner when UN is newly created or currently unowned.
+        """
         row = await self.db.fetchrow(
             "SELECT * FROM ng_countries WHERE country_code=$1", (UN_CODE,)
         )
         now = datetime.now(timezone.utc).isoformat()
         if not row:
+            owner = int(self.owner_id) if self.owner_id else None
             await self.db.execute(
                 """
                 INSERT INTO ng_countries (
@@ -531,33 +534,34 @@ class Game:
                 (
                     UN_CODE, "سازمان ملل", "United Nations", "🇺🇳", "نیویورک",
                     "دبیرکل سازمان ملل", "دبیرکل", "UND", "واحد سازمان ملل",
-                    self.owner_id, float(getattr(self, "un_starting_treasury", 200_000_000.0)), now,
+                    owner, float(getattr(self, "un_starting_treasury", 200_000_000.0)), now,
                 ),
             )
-        else:
+            if owner:
+                p = await self.db.fetchrow("SELECT * FROM ng_players WHERE player_id=$1", (owner,))
+                if not p:
+                    await self.db.execute(
+                        "INSERT INTO ng_players (player_id, username, display_name, country_code, joined_at, last_seen_at) VALUES ($1,$2,$3,$4,$5,$5)",
+                        (owner, "owner", "مالک", UN_CODE, now),
+                    )
+            return
+
+        # Keep metadata; only set owner if currently unowned
+        await self.db.execute(
+            """
+            UPDATE ng_countries
+            SET is_destroyed=0, name_fa='سازمان ملل', flag='🇺🇳',
+                name_en=COALESCE(name_en, 'United Nations')
+            WHERE country_code=$1
+            """,
+            (UN_CODE,),
+        )
+        cur_owner = row.get("owner_player_id")
+        if not cur_owner and self.owner_id:
             await self.db.execute(
-                """
-                UPDATE ng_countries
-                SET owner_player_id=$1, is_destroyed=0, name_fa='سازمان ملل', flag='🇺🇳'
-                WHERE country_code=$2
-                """,
-                (self.owner_id, UN_CODE),
+                "UPDATE ng_countries SET owner_player_id=$1 WHERE country_code=$2 AND owner_player_id IS NULL",
+                (int(self.owner_id), UN_CODE),
             )
-        # bind owner player row
-        p = await self.db.fetchrow("SELECT * FROM ng_players WHERE player_id=$1", (self.owner_id,))
-        if not p:
-            await self.db.execute(
-                "INSERT INTO ng_players (player_id, username, display_name, country_code, joined_at, last_seen_at) VALUES ($1,$2,$3,$4,$5,$5)",
-                (self.owner_id, "owner", "مالک", UN_CODE, now),
-            )
-        else:
-            # only force UN if owner has no other country or already UN
-            cur = p.get("country_code")
-            if not cur or cur == UN_CODE:
-                await self.db.execute(
-                    "UPDATE ng_players SET country_code=$1 WHERE player_id=$2",
-                    (UN_CODE, self.owner_id),
-                )
 
     def starting_capital(self, code: str) -> float:
         """Initial treasury on first claim: random 500M–700M for every country."""
