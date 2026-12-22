@@ -188,6 +188,22 @@ class MegaBot:
             chat = member_update.get("chat") or {}
             if chat.get("type") in ("group", "supergroup"):
                 await self.remember_group(chat)
+                old_member = member_update.get("old_chat_member") or {}
+                new_member = member_update.get("new_chat_member") or {}
+                old_status = old_member.get("status")
+                new_status = new_member.get("status")
+                active_statuses = ("member", "administrator", "creator")
+                if new_status in active_statuses and old_status not in active_statuses:
+                    welcome = (
+                        "سلام به همه اعضای گروه! 👋❤️\\n\\n"
+                        "خیلی خوشحالم که به جمع گرم شما دعوت شدم و قراره از این به بعد کنارتون باشم! 🌙✨️\\n\\n"
+                        "من مگا بات هستم؛ برای مدیریت بهتر گروه و فراهم‌کردن امکانات مختلف، در کنار شما قرار گرفتم.\\n\\n"
+                        "برای اینکه بتونید از تمام قابلیت‌ها و امکانات من استفاده کنید، لطفاً از بخش تنظیمات اعضای گروه، من رو به‌عنوان مدیر (ادمین) انتخاب کنید و دسترسی‌های لازم رو بهم بدید. ⚙️\\n\\n"
+                        "بعد از مدیر شدن، کافیه عبارت «پنل» رو داخل گروه ارسال کنید تا راهنمای شروع و پنل مدیریت براتون نمایش داده بشه.\\n\\n"
+                        "امیدوارم حضورم براتون مفید باشه و تجربه خوبی در کنار هم داشته باشیم! ❤️\\n\\n"
+                        "با آرزوی روزهای خوب برای همگی؛ مگا بات 🌑"
+                    )
+                    await self.send(int(chat["id"]), welcome)
             return
 
         callback = update.get("callback_query")
