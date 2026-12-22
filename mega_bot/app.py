@@ -1,4 +1,4 @@
-"""Bale API polling and private /start experience for MEGA BOT v3."""
+"""Bale API polling and private menu experience for MEGA BOT."""
 from __future__ import annotations
 
 import asyncio
@@ -12,6 +12,7 @@ import asyncpg
 log = logging.getLogger("mega_bot")
 TEHRAN = ZoneInfo("Asia/Tehran")
 API_BASE = "https://tapi.bale.ai/bot{token}/{method}"
+GROUPS_PER_PAGE = 6
 
 
 def greeting() -> str:
@@ -51,9 +52,15 @@ class MegaBot:
 
     async def send(self, chat_id: int, text: str, keyboard=None):
         data = {"chat_id": chat_id, "text": text}
-        if keyboard:
+        if keyboard is not None:
             data["reply_markup"] = {"inline_keyboard": keyboard}
         return await self.api("sendMessage", **data)
+
+    async def edit(self, chat_id: int, message_id: int, text: str, keyboard=None):
+        data = {"chat_id": chat_id, "message_id": message_id, "text": text}
+        if keyboard is not None:
+            data["reply_markup"] = {"inline_keyboard": keyboard}
+        return await self.api("editMessageText", **data)
 
     async def answer_callback(self, callback_id: str, text: str = ""):
         await self.api("answerCallbackQuery", callback_query_id=callback_id, text=text)
@@ -81,15 +88,17 @@ class MegaBot:
             """, int(chat["id"]), chat.get("title") or "گروه بدون نام")
 
     async def is_admin(self, chat_id: int, user_id: int) -> bool:
+        if not chat_id or not user_id:
+            return False
         result = await self.api("getChatMember", chat_id=chat_id, user_id=user_id)
         member = result.get("result") or {}
         return member.get("status") in ("creator", "administrator", "owner")
 
     def home_keyboard(self):
         return [
-            [{"text": "افزودن به گروه➕️", "url": "https://ble.ir/megabalebot"}],
+            [{"text": "افزودن به گروه➕️", "callback_data": "add_group"}],
             [{"text": "راهنما و دستورات", "callback_data": "help"}],
-            [{"text": "گروه های من", "callback_data": "my_groups"}],
+            [{"text": "گروه های من", "callback_data": "my_groups:0"}],
         ]
 
     async def start_private(self, chat_id: int):
@@ -100,7 +109,7 @@ class MegaBot:
         )
         await self.send(chat_id, message, self.home_keyboard())
 
-    async def show_help(self, chat_id: int):
+    async def show_add_group(self, chat_id: int, message_id: int):
         text = (
             "راهنمای افزودن مگا بات به گروه 🌑\n\n"
             "۱. روی «افزودن به گروه➕️» بزن و گروهت رو انتخاب کن.\n"
@@ -109,14 +118,18 @@ class MegaBot:
             "۴. برگرد داخل گروه و عبارت «پنل» رو ارسال کن.\n\n"
             "اگر پنل نمایش داده نشد، بررسی کن ربات هنوز عضو گروه و مدیر باشه."
         )
-        await self.send(chat_id, text, [[{"text": "بازگشت به منو", "callback_data": "home"}]])
+        await self.edit(chat_id, message_id, text,
+                        [[{"text": "بازگشت به منو", "callback_data": "home"}]])
 
-    async def show_groups(self, chat_id: int, user_id: int):
+    async def show_groups(self, chat_id: int, user_id: int, message_id: int, page: int = 0):
         if not self.db:
-            await self.send(chat_id, "دیتابیس هنوز آماده نیست؛ کمی بعد دوباره امتحان کن.")
+            await self.edit(chat_id, message_id, "دیتابیس هنوز آماده نیست؛ کمی بعد دوباره امتحان کن.",
+                            [[{"text": "بازگشت به منو", "callback_data": "home"}]])
             return
+
         async with self.db.acquire() as conn:
-            rows = await conn.fetch("SELECT chat_id, title FROM mega_groups ORDER BY title")
+            rows = await conn.fetch("SELECT chat_id, title FROM mega_groups ORDER BY LOWER(title), chat_id")
+
         valid = []
         for row in rows:
             group_id = int(row["chat_id"])
@@ -126,34 +139,91 @@ class MegaBot:
                     self.is_admin(group_id, self.bot_id),
                 )
                 if user_admin and bot_admin:
-                    valid.append(row["title"])
+                    valid.append((group_id, row["title"]))
             except Exception:
                 log.debug("Could not verify group %s", group_id, exc_info=True)
-        if valid:
-            body = "گروه‌هایی که تو و مگا بات در آن‌ها مدیر هستید:\n\n" + "\n".join(
-                f"• {name}" for name in valid
-            )
-        else:
+
+        total_pages = max(1, (len(valid) + GROUPS_PER_PAGE - 1) // GROUPS_PER_PAGE)
+        page = max(0, min(page, total_pages - 1))
+        page_rows = valid[page * GROUPS_PER_PAGE:(page + 1) * GROUPS_PER_PAGE]
+
+        if not valid:
             body = "فعلاً گروهی پیدا نشد که هم تو و هم مگا بات در آن مدیر باشید.\n\n"
             body += "ربات رو به گروه اضافه کن، مدیرش کن و داخل گروه یک پیام بفرست."
-        await self.send(chat_id, body, [[{"text": "بازگشت به منو", "callback_data": "home"}]])
+        else:
+            body = f"گروه‌های من 🌑\n\nتعداد گروه‌ها: {len(valid)}\nصفحه {page + 1} از {total_pages}\n"
+        keyboard = [
+            [{"text": title[:60], "callback_data": f"group:{group_id}"}]
+            for group_id, title in page_rows
+        ]
+        navigation = []
+        if page > 0:
+            navigation.append({"text": "قبلی ◀️", "callback_data": f"my_groups:{page - 1}"})
+        if page < total_pages - 1:
+            navigation.append({"text": "بعدی ▶️", "callback_data": f"my_groups:{page + 1}"})
+        if navigation:
+            keyboard.append(navigation)
+        keyboard.append([{"text": "بازگشت به منو", "callback_data": "home"}])
+        await self.edit(chat_id, message_id, body, keyboard)
+
+    async def show_group_detail(self, chat_id: int, message_id: int, group_id: int, user_id: int):
+        async with self.db.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT title FROM mega_groups WHERE chat_id=$1", group_id
+            )
+        if not row or not await self.is_admin(group_id, user_id) or not await self.is_admin(group_id, self.bot_id):
+            await self.edit(chat_id, message_id, "این گروه در دسترس نیست یا دسترسی مدیریت آن تأیید نشد.",
+                            [[{"text": "بازگشت به گروه‌های من", "callback_data": "my_groups:0"}]])
+            return
+        await self.edit(
+            chat_id, message_id,
+            f"گروه: {row['title']}\nشناسه: {group_id}\n\nمگا بات و شما در این گروه مدیر هستید. 🌑",
+            [[{"text": "بازگشت به گروه‌های من", "callback_data": "my_groups:0"}],
+             [{"text": "بازگشت به منو", "callback_data": "home"}]],
+        )
 
     async def handle_update(self, update: dict):
+        member_update = update.get("my_chat_member")
+        if member_update:
+            chat = member_update.get("chat") or {}
+            if chat.get("type") in ("group", "supergroup"):
+                await self.remember_group(chat)
+            return
+
         callback = update.get("callback_query")
         if callback:
             data = callback.get("data", "")
             message = callback.get("message") or {}
             chat_id = (message.get("chat") or {}).get("id")
+            message_id = message.get("message_id")
             user_id = (callback.get("from") or {}).get("id")
             await self.answer_callback(callback["id"])
-            if not chat_id or not user_id:
+            if not chat_id or not message_id or not user_id:
                 return
             if data == "home":
-                await self.start_private(chat_id)
+                text = (
+                    f"{greeting()}\n\n"
+                    f"سلام به نسخه v{self.version} مگا بات خوش اومدی ✨️\n"
+                    "بگو چیکار کنیم؟😎"
+                )
+                await self.edit(int(chat_id), int(message_id), text, self.home_keyboard())
+            elif data == "add_group":
+                await self.show_add_group(int(chat_id), int(message_id))
             elif data == "help":
-                await self.show_help(chat_id)
-            elif data == "my_groups":
-                await self.show_groups(chat_id, int(user_id))
+                # Help is intentionally empty for now.
+                return
+            elif data.startswith("my_groups:"):
+                try:
+                    page = int(data.split(":", 1)[1])
+                except ValueError:
+                    page = 0
+                await self.show_groups(int(chat_id), int(user_id), int(message_id), page)
+            elif data.startswith("group:"):
+                try:
+                    group_id = int(data.split(":", 1)[1])
+                except ValueError:
+                    return
+                await self.show_group_detail(int(chat_id), int(message_id), group_id, int(user_id))
             return
 
         message = update.get("message") or update.get("edited_message")
