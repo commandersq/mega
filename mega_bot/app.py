@@ -403,6 +403,9 @@ class MegaBot:
         if not user_id:
             return False
         member = await self.api("getChatMember", chat_id=chat_id, user_id=user_id)
+        if not member.get("ok"):
+            log.warning("Cannot verify member permissions in group %s; moderation skipped", chat_id)
+            return False
         status = (member.get("result") or {}).get("status")
         settings = await self.get_group_settings(chat_id)
         locks = settings.get("locks", {})
@@ -687,8 +690,8 @@ class MegaBot:
                 return
             normalized_text = " ".join(text.replace("\\u200c", " ").split())
             command_text = normalized_text.split("@", 1)[0].strip()
-            log.info("Group message received: chat_id=%s user_id=%s text=%r",
-                     chat_id, (message.get("from") or {}).get("id"), text)
+            log.debug("Group message received: chat_id=%s; message_id=%s",
+                      chat_id, message.get("message_id"))
             if command_text == "پنل":
                 log.info("Group panel command matched in chat %s", chat_id)
                 await self.show_panel_location_choice(int(chat_id), int(message.get("message_id")),
