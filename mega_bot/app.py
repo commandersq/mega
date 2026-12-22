@@ -489,9 +489,9 @@ class MegaBot:
             """, chat_id, json.dumps(settings, ensure_ascii=False))
 
     def lock_menu(self, chat_id: int, settings: dict):
-        keyboard = [[{"text": "مدیا و محتوا", "callback_data": f"lockcat:media:{chat_id}"}],
-                    [{"text": "چت و فیلتر", "callback_data": f"lockcat:chat:{chat_id}"}],
-                    [{"text": "خیانت ادمین", "callback_data": f"lockcat:betrayal:{chat_id}"}],
+        keyboard = [[{"text": "🟪 مدیا و محتوا", "callback_data": f"lockcat:media:{chat_id}"}],
+                    [{"text": "🟨 چت و فیلتر", "callback_data": f"lockcat:chat:{chat_id}"}],
+                    [{"text": "🟥 خیانت ادمین", "callback_data": f"lockcat:betrayal:{chat_id}"}],
                     [{"text": "🟦 بازگشت به پنل", "callback_data": f"gback:{chat_id}"}]]
         return keyboard
 
