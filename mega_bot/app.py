@@ -1,20 +1,108 @@
-"""Bale API polling and private menu experience for MEGA BOT."""
+"""MEGA BOT powered by the official python-bale-bot SDK."""
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from typing import Any
 
-import aiohttp
 import asyncpg
+from bale import Bot as BaleClient
+from bale import InlineKeyboardButton, InlineKeyboardMarkup
 
 log = logging.getLogger("mega_bot")
 TEHRAN = ZoneInfo("Asia/Tehran")
-API_BASE = "https://tapi.bale.ai/bot{token}/{method}"
 GROUPS_PER_PAGE = 6
+
+
+def _value(obj: Any, *names: str, default=None):
+    for name in names:
+        value = getattr(obj, name, None)
+        if value is not None:
+            return value
+    return default
+
+
+def _user_data(user):
+    if not user:
+        return None
+    return {
+        "id": _value(user, "id"),
+        "first_name": _value(user, "first_name", "name", default=""),
+        "username": _value(user, "username"),
+    }
+
+
+def _chat_data(chat):
+    if not chat:
+        return None
+    return {
+        "id": _value(chat, "id"),
+        "type": _value(chat, "type"),
+        "title": _value(chat, "title", default=""),
+    }
+
+
+def _file_data(file_obj):
+    if not file_obj:
+        return None
+    return {
+        "file_id": _value(file_obj, "file_id"),
+        "mime_type": _value(file_obj, "mime_type"),
+    }
+
+
+def _message_data(message):
+    if not message:
+        return None
+    forwarded_from = _user_data(_value(message, "forward_from"))
+    forwarded_chat = _chat_data(_value(message, "forward_from_chat"))
+    sender = _user_data(_value(message, "from_user", "author"))
+    chat = _chat_data(_value(message, "chat"))
+    document = _file_data(_value(message, "document"))
+    video = _file_data(_value(message, "video"))
+    audio = _file_data(_value(message, "audio"))
+    animation = _file_data(_value(message, "animation"))
+    photos = _value(message, "photos", default=[]) or []
+    new_members = _value(message, "new_chat_members", default=[]) or []
+    return {
+        "message_id": _value(message, "message_id"),
+        "from": sender,
+        "chat": chat,
+        "text": _value(message, "text"),
+        "caption": _value(message, "caption"),
+        "photo": photos or None,
+        "video": video,
+        "audio": audio,
+        "voice": _value(message, "voice"),
+        "animation": animation,
+        "document": document,
+        "forward_from": forwarded_from,
+        "forward_from_chat": forwarded_chat,
+        "new_chat_members": [_user_data(user) for user in new_members],
+    }
+
+
+def _member_change_data(update):
+    if not update:
+        return None
+    chat = _chat_data(_value(update, "chat"))
+    actor = _user_data(_value(update, "from_user", "from"))
+    old_member = _value(update, "old_chat_member") or {}
+    new_member = _value(update, "new_chat_member") or {}
+    def member_data(member):
+        return {
+            "status": _value(member, "status"),
+            "user": _user_data(_value(member, "user")),
+        }
+    return {
+        "chat": chat,
+        "from": actor,
+        "old_chat_member": member_data(old_member),
+        "new_chat_member": member_data(new_member),
+    }
 
 
 def greeting() -> str:
@@ -38,34 +126,111 @@ class MegaBot:
         self.owner_id = owner_id
         self.version = version
         self.poll_timeout = poll_timeout
-        self.session: aiohttp.ClientSession | None = None
         self.db: asyncpg.Pool | None = None
-        self.offset = 0
         self.bot_id: int | None = None
+        self.client = BaleClient(token=token)
+        self._register_events()
+
+    def _keyboard(self, rows):
+        if rows is None:
+            return None
+        markup = InlineKeyboardMarkup()
+        for row in rows:
+            for item in row:
+                markup.add(InlineKeyboardButton(
+                    text=item.get("text", ""),
+                    callback_data=item.get("callback_data"),
+                    url=item.get("url"),
+                ))
+        return markup
 
     async def api(self, method: str, **data):
-        assert self.session is not None
-        url = API_BASE.format(token=self.token, method=method)
-        async with self.session.post(url, json=data, timeout=aiohttp.ClientTimeout(total=40)) as response:
-            payload = await response.json(content_type=None)
-            if not payload.get("ok"):
-                log.warning("Bale API %s failed: %s", method, payload)
-            return payload
+        try:
+            if method == "getChatMember":
+                member = await self.client.get_chat_member(data["chat_id"], data["user_id"])
+                return {"ok": member is not None, "result": {
+                    "status": _value(member, "status"),
+                    "user": _user_data(_value(member, "user")),
+                }}
+            if method == "getMe":
+                user = await self.client.get_me()
+                return {"ok": user is not None, "result": _user_data(user)}
+            if method == "deleteMessage":
+                result = await self.client.delete_message(data["chat_id"], data["message_id"])
+                return {"ok": bool(result), "result": result}
+            if method == "promoteChatMember":
+                payload = dict(data)
+                chat_id, user_id = payload.pop("chat_id"), payload.pop("user_id")
+                result = await self.client.promote_chat_member(chat_id, user_id, **payload)
+                return {"ok": bool(result), "result": result}
+            if method == "unbanChatMember":
+                result = await self.client.unban_chat_member(
+                    data["chat_id"], data["user_id"], only_if_banned=True
+                )
+                return {"ok": bool(result), "result": result}
+            raise ValueError(f"Unsupported python-bale-bot operation: {method}")
+        except Exception as exc:
+            log.warning("python-bale-bot %s failed: %s", method, exc)
+            return {"ok": False, "description": str(exc)}
 
     async def send(self, chat_id: int, text: str, keyboard=None):
-        data = {"chat_id": chat_id, "text": text}
-        if keyboard is not None:
-            data["reply_markup"] = {"inline_keyboard": keyboard}
-        return await self.api("sendMessage", **data)
+        return await self.client.send_message(
+            chat_id, text, components=self._keyboard(keyboard)
+        )
 
     async def edit(self, chat_id: int, message_id: int, text: str, keyboard=None):
-        data = {"chat_id": chat_id, "message_id": message_id, "text": text}
-        if keyboard is not None:
-            data["reply_markup"] = {"inline_keyboard": keyboard}
-        return await self.api("editMessageText", **data)
+        return await self.client.edit_message(
+            chat_id, message_id, text, components=self._keyboard(keyboard)
+        )
 
     async def answer_callback(self, callback_id: str, text: str = ""):
-        await self.api("answerCallbackQuery", callback_query_id=callback_id, text=text)
+        # python-bale-bot acknowledges callback events in its event dispatcher.
+        return None
+
+    def _register_events(self):
+        @self.client.event
+        async def on_before_ready():
+            await self.client.delete_webhook()
+            await self.init_db()
+
+        @self.client.event
+        async def on_ready():
+            self.bot_id = int(_value(self.client.user, "id") or 0)
+            log.info("MEGA BOT started through python-bale-bot as id %s", self.bot_id)
+
+        @self.client.event
+        async def on_message(message):
+            try:
+                await self.handle_update({"message": _message_data(message)})
+            except Exception:
+                log.exception("Message handling failed")
+
+        @self.client.event
+        async def on_message_edit(message):
+            try:
+                await self.handle_update({"edited_message": _message_data(message)})
+            except Exception:
+                log.exception("Edited-message handling failed")
+
+        @self.client.event
+        async def on_callback(callback):
+            try:
+                await self.handle_update({"callback_query": {
+                    "id": _value(callback, "id"),
+                    "data": _value(callback, "data", default=""),
+                    "from": _user_data(_value(callback, "from_user", "user")),
+                    "message": _message_data(_value(callback, "message")),
+                }})
+            except Exception:
+                log.exception("Callback handling failed")
+
+        @self.client.event
+        async def on_update(update):
+            for field in ("chat_member", "my_chat_member"):
+                event = _value(update, field)
+                if event:
+                    await self.handle_update({field: _member_change_data(event)})
+
 
     async def init_db(self):
         self.db = await asyncpg.create_pool(self.database_url, min_size=1, max_size=5)
@@ -335,9 +500,10 @@ class MegaBot:
         keyboard = []
         for key, label in self.LOCK_LABELS.items():
             enabled = bool(locks.get(key, False))
-            keyboard.append([{"text": f"{'🟢' if enabled else '🔴'} {label}",
+            state = "🟩 روشن" if enabled else "🟥 خاموش"
+            keyboard.append([{"text": f"{state} | {label}",
                               "callback_data": f"locktoggle:{key}:{chat_id}"}])
-        keyboard.append([{"text": "بازگشت", "callback_data": f"lockcat:root:{chat_id}"}])
+        keyboard.append([{"text": "🟦 بازگشت", "callback_data": f"lockcat:root:{chat_id}"}])
         return keyboard
 
     async def show_lock_category(self, chat_id: int, message_id: int, group_id: int, category: str):
@@ -346,25 +512,26 @@ class MegaBot:
             text = "🔐 تنظیمات قفل و دسترسی\n\nیک بخش را انتخاب کن:"
             keyboard = self.lock_menu(group_id, settings)
         elif category == "media":
-            text = "🎞 قفل‌های محتوا\n\nسبز یعنی روشن و قرمز یعنی خاموش. با لمس هر گزینه وضعیتش عوض می‌شود."
+            text = "🎞 قفل‌های محتوا\n\nوضعیت هر قفل با لمس دکمه تغییر می‌کند."
             keyboard = self.media_lock_keyboard(group_id, settings)
         elif category == "chat":
             keyboard = []
             for key, label in (("members", "قفل چت ممبرها"), ("all", "قفل چت همه")):
                 enabled = bool(settings.get("chat_locks", {}).get(key, False))
-                keyboard.append([{"text": f"{'🟢' if enabled else '🔴'} {label}",
+                state = "🟩 روشن" if enabled else "🟥 خاموش"
+                keyboard.append([{"text": f"{state} | {label}",
                                   "callback_data": f"chatlock:{key}:{group_id}"}])
             keyboard += [
                 [{"text": "تنظیمات فیلترها", "callback_data": f"filters:{group_id}"}],
                 [{"text": "قفل زمان‌بندی‌شده", "callback_data": f"schedule:{group_id}"}],
-                [{"text": "بازگشت", "callback_data": f"lockcat:root:{group_id}"}],
+                [{"text": "🟦 بازگشت", "callback_data": f"lockcat:root:{group_id}"}],
             ]
             text = "💬 چت و فیلتر\n\nوضعیت قفل‌ها را انتخاب کن:"
         elif category == "betrayal":
             enabled = bool(settings.get("admin_betrayal", False))
-            keyboard = [[{"text": "🟢 خاموش کردن" if enabled else "🔴 روشن کردن",
+            keyboard = [[{"text": "🟩 خاموش کردن" if enabled else "🟥 روشن کردن",
                           "callback_data": f"betrayal:{group_id}"}],
-                        [{"text": "بازگشت", "callback_data": f"lockcat:root:{group_id}"}]]
+                        [{"text": "🟦 بازگشت", "callback_data": f"lockcat:root:{group_id}"}]]
             text = ("🛡 خیانت ادمین\n\nاگر مدیری در ۳۰ دقیقه ۳ عضو یا بیشتر را مسدود کند، "
                     "ربات تلاش می‌کند دسترسی مدیریتی او را لغو و عضو آخر را آزاد کند."
                     if not enabled else "🛡 این قابلیت روشن است.")
@@ -480,7 +647,8 @@ class MegaBot:
                 {"text": "❌", "callback_data": f"filterdel:{row['id']}:{group_id}"}
             ])
         keyboard += [[{"text": "➕ افزودن عبارت فیلتر", "callback_data": f"filteradd:{group_id}"}],
-                     [{"text": "بازگشت", "callback_data": f"lockcat:chat:{group_id}"}]]
+                     [{"text": "🟦 بازگشت", "callback_data": f"lockcat:chat:{group_id}"}]]
+        keyboard[-1][0]["text"] = "🟦 بازگشت"
         await self.edit(chat_id, message_id, "🧩 فیلترهای گروه\n\nبرای ویرایش یا حذف، روی عبارت موردنظر بزن:", keyboard)
 
     async def show_schedules(self, chat_id: int, message_id: int, group_id: int):
@@ -804,32 +972,10 @@ class MegaBot:
         if text.startswith("/start") or text in ("استارت", "start", "/استارت"):
             await self.start_private(int(chat_id))
 
-    async def run(self):
-        self.session = aiohttp.ClientSession()
+    def run(self):
         try:
-            await self.init_db()
-            me = await self.api("getMe")
-            self.bot_id = int((me.get("result") or {}).get("id"))
-            log.info("MEGA BOT started as bot id %s", self.bot_id)
-            while True:
-                try:
-                    result = await self.api(
-                        "getUpdates", offset=self.offset,
-                        timeout=self.poll_timeout,
-                        allowed_updates=["message", "edited_message", "callback_query", "my_chat_member", "chat_member"],
-                    )
-                    for update in result.get("result") or []:
-                        self.offset = max(self.offset, int(update["update_id"]) + 1)
-                        try:
-                            await self.handle_update(update)
-                        except Exception:
-                            log.exception("Update handling failed")
-                except asyncio.CancelledError:
-                    raise
-                except Exception:
-                    log.exception("Polling failed")
-                    await asyncio.sleep(3)
+            self.client.run()
         finally:
             if self.db:
-                await self.db.close()
-            await self.session.close()
+                import asyncio
+                asyncio.run(self.db.close())
