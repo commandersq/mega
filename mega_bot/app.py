@@ -182,6 +182,71 @@ class MegaBot:
              [{"text": "بازگشت به منو", "callback_data": "home"}]],
         )
 
+    def panel_greeting(self) -> str:
+        hour = datetime.now(TEHRAN).hour
+        if 5 <= hour < 12:
+            return "صبح بخیر"
+        if 12 <= hour < 16:
+            return "ظهر بخیر"
+        if 16 <= hour < 20:
+            return "عصر بخیر"
+        if 20 <= hour < 24:
+            return "شب بخیر"
+        return "بامداد بخیر"
+
+    def group_panel_keyboard(self, group_id: int):
+        return [
+            [{"text": "قفل و دسترسی 🔐", "callback_data": f"gsection:locks:{group_id}"}],
+            [{"text": "خوشامد 🎉", "callback_data": f"gsection:welcome:{group_id}"}],
+            [{"text": "قوانین 📜", "callback_data": f"gsection:rules:{group_id}"}],
+            [{"text": "لاگ 📋", "callback_data": f"gsection:logs:{group_id}"}],
+            [{"text": "آمار گروه 📊", "callback_data": f"gsection:stats:{group_id}"}],
+            [{"text": "بستن پنل ✖️", "callback_data": f"gclose:{group_id}", "style": "danger"}],
+        ]
+
+    async def show_group_panel(self, target_chat_id: int, group_id: int, user_id: int,
+                               message_id: int | None = None):
+        member = await self.api("getChatMember", chat_id=group_id, user_id=user_id)
+        status = (member.get("result") or {}).get("status")
+        if status not in ("creator", "administrator", "owner"):
+            text = "⛔ فقط مدیران و مالک گروه می‌تونن پنل رو باز کنن."
+            if message_id:
+                await self.edit(target_chat_id, message_id, text, [])
+            else:
+                await self.send(target_chat_id, text)
+            return
+        role = "مالک" if status in ("creator", "owner") else "مدیر"
+        title = (
+            f"سلام {role} عزیز! {self.panel_greeting()} 🌙\n\n"
+            "چه کمکی از دستم برمیاد؟\n\n"
+            "پنل مدیریت گروه آماده‌ست. 🌑"
+        )
+        keyboard = self.group_panel_keyboard(group_id)
+        if message_id:
+            await self.edit(target_chat_id, message_id, title, keyboard)
+        else:
+            await self.send(target_chat_id, title, keyboard)
+
+    async def show_panel_location_choice(self, chat_id: int, message_id: int,
+                                         group_id: int, user_id: int):
+        member = await self.api("getChatMember", chat_id=group_id, user_id=user_id)
+        status = (member.get("result") or {}).get("status")
+        if status not in ("creator", "administrator", "owner"):
+            await self.edit(chat_id, message_id,
+                            "⛔ فقط مدیران و مالک گروه می‌تونن پنل رو باز کنن.", [])
+            return
+        role = "مالک" if status in ("creator", "owner") else "مدیر"
+        text = (
+            f"سلام {role} عزیز! {self.panel_greeting()} 🌙\n\n"
+            "چه کمکی از دستم برمیاد؟\n\n"
+            "پنل رو برات کجا باز کنم؟"
+        )
+        keyboard = [
+            [{"text": "پیوی 💬", "callback_data": f"gopenpv:{group_id}"}],
+            [{"text": "گروه 👥", "callback_data": f"gopengroup:{group_id}"}],
+        ]
+        await self.edit(chat_id, message_id, text, keyboard)
+
     async def handle_update(self, update: dict):
         member_update = update.get("my_chat_member")
         if member_update:
@@ -223,6 +288,32 @@ class MegaBot:
                     "بگو چیکار کنیم؟😎"
                 )
                 await self.edit(int(chat_id), int(message_id), text, self.home_keyboard())
+            elif data.startswith("gopenpv:"):
+                group_id = int(data.split(":", 1)[1])
+                await self.show_group_panel(int(user_id), group_id, int(user_id))
+                await self.edit(int(chat_id), int(message_id),
+                                "پنل مدیریت به گفت‌وگوی خصوصی‌ات ارسال شد. 💬", [])
+            elif data.startswith("gopengroup:"):
+                group_id = int(data.split(":", 1)[1])
+                await self.show_group_panel(int(chat_id), group_id, int(user_id), int(message_id))
+            elif data.startswith("gsection:"):
+                _, section, group_id = data.split(":", 2)
+                section_names = {
+                    "locks": "قفل و دسترسی",
+                    "welcome": "خوشامد",
+                    "rules": "قوانین",
+                    "logs": "لاگ",
+                    "stats": "آمار گروه",
+                }
+                await self.edit(int(chat_id), int(message_id),
+                                f"بخش «{section_names.get(section, 'پنل')}» برای این گروه در مرحله بعدی تکمیل می‌شه. 🌑",
+                                [[{"text": "بازگشت به پنل", "callback_data": f"gback:{group_id}"}],
+                                 [{"text": "بستن پنل ✖️", "callback_data": f"gclose:{group_id}", "style": "danger"}]])
+            elif data.startswith("gback:"):
+                group_id = int(data.split(":", 1)[1])
+                await self.show_group_panel(int(chat_id), group_id, int(user_id), int(message_id))
+            elif data.startswith("gclose:"):
+                await self.edit(int(chat_id), int(message_id), "پنل مدیریت بسته شد. 🌑", [])
             elif data == "add_group":
                 await self.show_add_group(int(chat_id), int(message_id))
             elif data == "help":
@@ -271,7 +362,8 @@ class MegaBot:
 
             text = (message.get("text") or "").strip()
             if text == "پنل":
-                await self.send(chat_id, "برای استفاده از پنل، در گفت‌وگوی خصوصی ربات /start رو بزن.")
+                await self.show_panel_location_choice(int(chat_id), int(message.get("message_id")),
+                                                       int(chat_id), int((message.get("from") or {}).get("id", 0)))
             return
         text = (message.get("text") or "").strip()
         if text.startswith("/start") or text in ("استارت", "start", "/استارت"):
