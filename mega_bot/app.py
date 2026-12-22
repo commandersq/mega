@@ -289,7 +289,7 @@ class MegaBot:
     LOCK_LABELS = {
         "photo": "عکس", "video": "ویدیو", "voice": "ویس", "audio": "صوت",
         "animation": "گیف", "profanity": "فحش", "english": "انگلیسی",
-        "forward": "فوروارد", "link": "لینک و آیدی", "bio_link": "لینک در بیو",
+        "forward": "فوروارد", "link": "لینک و آیدی",
     }
 
     async def get_group_settings(self, chat_id: int) -> dict:
