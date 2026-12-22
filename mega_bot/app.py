@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -73,6 +74,39 @@ class MegaBot:
                     chat_id BIGINT PRIMARY KEY,
                     title TEXT NOT NULL DEFAULT '',
                     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            await conn.execute("""
+                CREATE TABLE IF NOT EXISTS mega_group_settings (
+                    chat_id BIGINT PRIMARY KEY,
+                    settings JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            await conn.execute("""
+                CREATE TABLE IF NOT EXISTS mega_group_warnings (
+                    chat_id BIGINT NOT NULL,
+                    user_id BIGINT NOT NULL,
+                    last_warned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    PRIMARY KEY(chat_id, user_id)
+                )
+            """)
+            await conn.execute("""
+                CREATE TABLE IF NOT EXISTS mega_group_filters (
+                    id BIGSERIAL PRIMARY KEY,
+                    chat_id BIGINT NOT NULL,
+                    phrase TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    UNIQUE(chat_id, phrase)
+                )
+            """)
+            await conn.execute("""
+                CREATE TABLE IF NOT EXISTS mega_admin_bans (
+                    id BIGSERIAL PRIMARY KEY,
+                    chat_id BIGINT NOT NULL,
+                    admin_id BIGINT NOT NULL,
+                    banned_user_id BIGINT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )
             """)
 
@@ -249,9 +283,213 @@ class MegaBot:
         # the bot to edit it. Send the choice as a new bot-owned message.
         await self.send(chat_id, text, keyboard)
 
+
+
+    LOCK_LABELS = {
+        "photo": "عکس", "video": "ویدیو", "voice": "ویس", "audio": "صوت",
+        "animation": "گیف", "profanity": "فحش", "english": "انگلیسی",
+        "forward": "فوروارد", "link": "لینک و آیدی", "bio_link": "لینک در بیو",
+    }
+
+    async def get_group_settings(self, chat_id: int) -> dict:
+        if not self.db:
+            return {}
+        async with self.db.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT settings FROM mega_group_settings WHERE chat_id=$1", chat_id
+            )
+        return dict(row["settings"] or {}) if row else {}
+
+    async def save_group_settings(self, chat_id: int, settings: dict):
+        async with self.db.acquire() as conn:
+            await conn.execute("""
+                INSERT INTO mega_group_settings(chat_id, settings, updated_at)
+                VALUES($1, $2::jsonb, NOW())
+                ON CONFLICT(chat_id) DO UPDATE
+                SET settings=EXCLUDED.settings, updated_at=NOW()
+            """, chat_id, __import__("json").dumps(settings, ensure_ascii=False))
+
+    def lock_menu(self, chat_id: int, settings: dict):
+        keyboard = [[{"text": "مدیا و محتوا", "callback_data": f"lockcat:media:{chat_id}"}],
+                    [{"text": "چت و فیلتر", "callback_data": f"lockcat:chat:{chat_id}"}],
+                    [{"text": "خیانت ادمین", "callback_data": f"lockcat:betrayal:{chat_id}"}],
+                    [{"text": "بازگشت به پنل", "callback_data": f"gback:{chat_id}"}]]
+        return keyboard
+
+    def media_lock_keyboard(self, chat_id: int, settings: dict):
+        locks = settings.get("locks", {})
+        keyboard = []
+        for key, label in self.LOCK_LABELS.items():
+            enabled = bool(locks.get(key, False))
+            keyboard.append([{"text": f"{'🟢' if enabled else '🔴'} {label}",
+                              "callback_data": f"locktoggle:{key}:{chat_id}"}])
+        keyboard.append([{"text": "بازگشت", "callback_data": f"lockcat:root:{chat_id}"}])
+        return keyboard
+
+    async def show_lock_category(self, chat_id: int, message_id: int, group_id: int, category: str):
+        settings = await self.get_group_settings(group_id)
+        if category == "root":
+            text = "🔐 تنظیمات قفل و دسترسی\n\nیک بخش را انتخاب کن:"
+            keyboard = self.lock_menu(group_id, settings)
+        elif category == "media":
+            text = "🎞 قفل‌های محتوا\n\nسبز یعنی روشن و قرمز یعنی خاموش. با لمس هر گزینه وضعیتش عوض می‌شود."
+            keyboard = self.media_lock_keyboard(group_id, settings)
+        elif category == "chat":
+            keyboard = []
+            for key, label in (("members", "قفل چت ممبرها"), ("all", "قفل چت همه")):
+                enabled = bool(settings.get("chat_locks", {}).get(key, False))
+                keyboard.append([{"text": f"{'🟢' if enabled else '🔴'} {label}",
+                                  "callback_data": f"chatlock:{key}:{group_id}"}])
+            keyboard += [
+                [{"text": "تنظیمات فیلترها", "callback_data": f"filters:{group_id}"}],
+                [{"text": "قفل زمان‌بندی‌شده", "callback_data": f"schedule:{group_id}"}],
+                [{"text": "بازگشت", "callback_data": f"lockcat:root:{group_id}"}],
+            ]
+            text = "💬 چت و فیلتر\n\nوضعیت قفل‌ها را انتخاب کن:"
+        elif category == "betrayal":
+            enabled = bool(settings.get("admin_betrayal", False))
+            keyboard = [[{"text": "🟢 خاموش کردن" if enabled else "🔴 روشن کردن",
+                          "callback_data": f"betrayal:{group_id}"}],
+                        [{"text": "بازگشت", "callback_data": f"lockcat:root:{group_id}"}]]
+            text = ("🛡 خیانت ادمین\n\nاگر مدیری در ۳۰ دقیقه ۳ عضو یا بیشتر را مسدود کند، "
+                    "ربات تلاش می‌کند دسترسی مدیریتی او را لغو و عضو آخر را آزاد کند."
+                    if not enabled else "🛡 این قابلیت روشن است.")
+        else:
+            return
+        await self.edit(chat_id, message_id, text, keyboard)
+
+    async def warn_and_delete(self, chat_id: int, message: dict, reason: str):
+        msg_id = message.get("message_id")
+        sender = message.get("from") or {}
+        user_id = sender.get("id")
+        if not msg_id or not user_id:
+            return
+        await self.api("deleteMessage", chat_id=chat_id, message_id=msg_id)
+        if self.db:
+            async with self.db.acquire() as conn:
+                row = await conn.fetchrow("""
+                    SELECT last_warned_at FROM mega_group_warnings
+                    WHERE chat_id=$1 AND user_id=$2
+                """, chat_id, int(user_id))
+                should_warn = not row or (datetime.now(TEHRAN).replace(tzinfo=None) -
+                    row["last_warned_at"].replace(tzinfo=None)).total_seconds() >= 5 * 3600
+                if should_warn:
+                    await conn.execute("""
+                        INSERT INTO mega_group_warnings(chat_id,user_id,last_warned_at)
+                        VALUES($1,$2,NOW())
+                        ON CONFLICT(chat_id,user_id) DO UPDATE SET last_warned_at=NOW()
+                    """, chat_id, int(user_id))
+        else:
+            should_warn = True
+        if should_warn:
+            name = sender.get("first_name") or "کاربر"
+            notice = (f"⚠️ اخطار دوستانه برای {name}\n\n"
+                      f"پیامت به‌دلیل رعایت‌نشدن قوانین گروه حذف شد.\n"
+                      f"دلیل: {reason}\n\nلطفاً قوانین گروه را رعایت کن. 🌿")
+            await self.send(chat_id, notice)
+
+    async def moderate_group_message(self, chat_id: int, message: dict) -> bool:
+        sender = message.get("from") or {}
+        user_id = int(sender.get("id") or 0)
+        if not user_id:
+            return False
+        member = await self.api("getChatMember", chat_id=chat_id, user_id=user_id)
+        status = (member.get("result") or {}).get("status")
+        settings = await self.get_group_settings(chat_id)
+        locks = settings.get("locks", {})
+        chat_locks = settings.get("chat_locks", {})
+        is_admin = status in ("creator", "administrator", "owner")
+        if chat_locks.get("all") or (chat_locks.get("members") and not is_admin):
+            await self.warn_and_delete(chat_id, message, "ارسال پیام در این زمان مجاز نیست")
+            return True
+        if is_admin:
+            return False
+        reason = None
+        if message.get("photo") and locks.get("photo"): reason = "ارسال عکس قفل است"
+        elif message.get("video") and locks.get("video"): reason = "ارسال ویدیو قفل است"
+        elif message.get("voice") and locks.get("voice"): reason = "ارسال ویس قفل است"
+        elif message.get("audio") and locks.get("audio"): reason = "ارسال صوت قفل است"
+        elif (message.get("animation") or message.get("document") and
+              (message.get("document") or {}).get("mime_type") == "image/gif") and locks.get("animation"):
+            reason = "ارسال گیف قفل است"
+        elif message.get("forward_from") or message.get("forward_from_chat") or message.get("forward_origin"):
+            if locks.get("forward"): reason = "ارسال پیام فورواردی قفل است"
+        text = (message.get("text") or message.get("caption") or "").strip()
+        if not reason and text and locks.get("english") and any("a" <= ch.lower() <= "z" for ch in text):
+            reason = "ارسال متن انگلیسی قفل است"
+        if not reason and text and locks.get("link") and re.search(r"(https?://|www\\.|t\\.me/|ble\\.ir/|@[A-Za-z0-9_]{3,})", text, re.I):
+            reason = "ارسال لینک و آیدی قفل است"
+        if not reason and text and locks.get("profanity"):
+            bad_terms = settings.get("profanity_terms", [])
+            if any(term and term.casefold() in text.casefold() for term in bad_terms):
+                reason = "استفاده از واژه نامناسب مجاز نیست"
+        if not reason and text and self.db:
+            async with self.db.acquire() as conn:
+                filters = await conn.fetch("SELECT phrase FROM mega_group_filters WHERE chat_id=$1", chat_id)
+            if any(row["phrase"].casefold() in text.casefold() for row in filters):
+                reason = "این عبارت در فهرست فیلترهای گروه قرار دارد"
+        if reason:
+            await self.warn_and_delete(chat_id, message, reason)
+            return True
+        return False
+
+    async def show_filters(self, chat_id: int, message_id: int, group_id: int):
+        async with self.db.acquire() as conn:
+            rows = await conn.fetch("SELECT id, phrase FROM mega_group_filters WHERE chat_id=$1 ORDER BY id", group_id)
+        keyboard = [[{"text": f"❌ {r['phrase'][:45]}", "callback_data": f"filterdel:{r['id']}:{group_id}"}] for r in rows]
+        keyboard += [[{"text": "➕ افزودن عبارت فیلتر", "callback_data": f"filteradd:{group_id}"}],
+                     [{"text": "بازگشت", "callback_data": f"lockcat:chat:{group_id}"}]]
+        await self.edit(chat_id, message_id, "🧩 فیلترهای گروه\n\nبرای حذف هر عبارت روی آن بزن:", keyboard)
+
+    async def show_schedules(self, chat_id: int, message_id: int, group_id: int):
+        await self.edit(chat_id, message_id,
+            "⏰ قفل زمان‌بندی‌شده\n\nبرای افزودن، بازه را به شکل 22:00 تا 07:00 ارسال کن.\n"
+            "در حال حاضر فهرست زمان‌بندی‌ها در نسخه بعدی همین بخش تکمیل می‌شود.",
+            [[{"text": "بازگشت", "callback_data": f"lockcat:chat:{group_id}"}]])
+
+    async def check_admin_betrayal(self, update: dict):
+        event = update.get("chat_member") or {}
+        chat = event.get("chat") or {}
+        old = event.get("old_chat_member") or {}
+        new = event.get("new_chat_member") or {}
+        actor = event.get("from") or {}
+        target = (new.get("user") or {})
+        if chat.get("type") not in ("group", "supergroup") or not actor.get("id") or not target.get("id"):
+            return
+        if old.get("status") not in ("member", "restricted") or new.get("status") != "kicked":
+            return
+        group_id, admin_id, banned_id = int(chat["id"]), int(actor["id"]), int(target["id"])
+        settings = await self.get_group_settings(group_id)
+        if not settings.get("admin_betrayal"):
+            return
+        if admin_id in (self.bot_id, self.owner_id):
+            return
+        async with self.db.acquire() as conn:
+            await conn.execute("INSERT INTO mega_admin_bans(chat_id,admin_id,banned_user_id) VALUES($1,$2,$3)",
+                               group_id, admin_id, banned_id)
+            count = await conn.fetchval("""
+                SELECT COUNT(*) FROM mega_admin_bans
+                WHERE chat_id=$1 AND admin_id=$2 AND created_at > NOW() - INTERVAL '30 minutes'
+            """, group_id, admin_id)
+        if count >= 3:
+            demote = await self.api("promoteChatMember", chat_id=group_id, user_id=admin_id,
+                                    can_change_info=False, can_delete_messages=False,
+                                    can_invite_users=False, can_restrict_members=False,
+                                    can_pin_messages=False, can_promote_members=False)
+            await self.api("unbanChatMember", chat_id=group_id, user_id=banned_id)
+            await self.send(group_id,
+                "🛡️ **هشدار امنیتی گروه**\n\n"
+                "به‌دلیل ثبت سه مسدودسازی در بازهٔ ۳۰ دقیقه، دسترسی مدیریتی این مدیر لغو شد.\n"
+                "ربات درخواست لغو مسدودسازی عضو آخر را نیز ارسال کرد.")
+            if not demote.get("ok"):
+                log.warning("Admin demotion failed for %s in %s: %s", admin_id, group_id, demote)
+
     async def handle_update(self, update: dict):
         # Diagnostic trace: confirms which update types Bale actually delivers.
         log.info("Received update fields: %s", list(update.keys()))
+        if update.get("chat_member"):
+            await self.check_admin_betrayal(update)
+            return
         member_update = update.get("my_chat_member")
         if member_update:
             chat = member_update.get("chat") or {}
@@ -302,6 +540,9 @@ class MegaBot:
                 await self.show_group_panel(int(chat_id), group_id, int(user_id), int(message_id))
             elif data.startswith("gsection:"):
                 _, section, group_id = data.split(":", 2)
+                if section == "locks":
+                    await self.show_lock_category(int(chat_id), int(message_id), int(group_id), "root")
+                    return
                 section_names = {
                     "locks": "قفل و دسترسی",
                     "welcome": "خوشامد",
@@ -313,6 +554,51 @@ class MegaBot:
                                 f"بخش «{section_names.get(section, 'پنل')}» برای این گروه در مرحله بعدی تکمیل می‌شه. 🌑",
                                 [[{"text": "بازگشت به پنل", "callback_data": f"gback:{group_id}"}],
                                  [{"text": "بستن پنل ✖️", "callback_data": f"gclose:{group_id}", "style": "danger"}]])
+            elif data.startswith("lockcat:"):
+                _, category, group_id = data.split(":", 2)
+                await self.show_lock_category(int(chat_id), int(message_id), int(group_id), category)
+            elif data.startswith("locktoggle:"):
+                _, key, group_id = data.split(":", 2)
+                group_id = int(group_id)
+                settings = await self.get_group_settings(group_id)
+                settings.setdefault("locks", {})[key] = not settings.get("locks", {}).get(key, False)
+                await self.save_group_settings(group_id, settings)
+                await self.show_lock_category(int(chat_id), int(message_id), group_id, "media")
+            elif data.startswith("chatlock:"):
+                _, key, group_id = data.split(":", 2)
+                group_id = int(group_id)
+                settings = await self.get_group_settings(group_id)
+                settings.setdefault("chat_locks", {})[key] = not settings.get("chat_locks", {}).get(key, False)
+                await self.save_group_settings(group_id, settings)
+                await self.show_lock_category(int(chat_id), int(message_id), group_id, "chat")
+            elif data.startswith("betrayal:"):
+                group_id = int(data.split(":", 1)[1])
+                settings = await self.get_group_settings(group_id)
+                settings["admin_betrayal"] = not settings.get("admin_betrayal", False)
+                await self.save_group_settings(group_id, settings)
+                await self.show_lock_category(int(chat_id), int(message_id), group_id, "betrayal")
+            elif data.startswith("filters:"):
+                await self.show_filters(int(chat_id), int(message_id), int(data.split(":", 1)[1]))
+            elif data.startswith("filterdel:"):
+                _, filter_id, group_id = data.split(":", 2)
+                async with self.db.acquire() as conn:
+                    await conn.execute("DELETE FROM mega_group_filters WHERE id=$1 AND chat_id=$2",
+                                       int(filter_id), int(group_id))
+                await self.show_filters(int(chat_id), int(message_id), int(group_id))
+            elif data.startswith("filteradd:"):
+                group_id = int(data.split(":", 1)[1])
+                await self.edit(int(chat_id), int(message_id),
+                    "عبارت موردنظر را در گروه به‌صورت پیام بعدی بفرست تا به فیلترها اضافه شود.",
+                    [[{"text": "بازگشت", "callback_data": f"filters:{group_id}"}]])
+                if self.db:
+                    async with self.db.acquire() as conn:
+                        await conn.execute("""
+                            INSERT INTO mega_group_settings(chat_id,settings) VALUES($1,$2::jsonb)
+                            ON CONFLICT(chat_id) DO UPDATE SET settings =
+                            mega_group_settings.settings || $2::jsonb
+                        """, int(group_id), __import__("json").dumps({"awaiting_filter": int(user_id)}))
+            elif data.startswith("schedule:"):
+                await self.show_schedules(int(chat_id), int(message_id), int(data.split(":", 1)[1]))
             elif data.startswith("gback:"):
                 group_id = int(data.split(":", 1)[1])
                 await self.show_group_panel(int(chat_id), group_id, int(user_id), int(message_id))
@@ -365,6 +651,18 @@ class MegaBot:
                 await self.send(int(chat_id), welcome)
 
             text = (message.get("text") or "").strip()
+            sender_id = int((message.get("from") or {}).get("id", 0))
+            settings = await self.get_group_settings(int(chat_id))
+            if settings.get("awaiting_filter") == sender_id and text:
+                async with self.db.acquire() as conn:
+                    await conn.execute("INSERT INTO mega_group_filters(chat_id,phrase) VALUES($1,$2) ON CONFLICT DO NOTHING",
+                                       int(chat_id), text[:100])
+                settings.pop("awaiting_filter", None)
+                await self.save_group_settings(int(chat_id), settings)
+                await self.send(int(chat_id), "✅ عبارت به فهرست فیلترهای گروه اضافه شد.")
+                return
+            if await self.moderate_group_message(int(chat_id), message):
+                return
             normalized_text = " ".join(text.replace("\\u200c", " ").split())
             command_text = normalized_text.split("@", 1)[0].strip()
             log.info("Group message received: chat_id=%s user_id=%s text=%r",
@@ -390,7 +688,7 @@ class MegaBot:
                     result = await self.api(
                         "getUpdates", offset=self.offset,
                         timeout=self.poll_timeout,
-                        allowed_updates=["message", "edited_message", "callback_query", "my_chat_member"],
+                        allowed_updates=["message", "edited_message", "callback_query", "my_chat_member", "chat_member"],
                     )
                     for update in result.get("result") or []:
                         self.offset = max(self.offset, int(update["update_id"]) + 1)
