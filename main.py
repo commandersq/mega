@@ -1,4 +1,4 @@
-"""MEGA BOT v3 entry point."""
+"""MEGA BOT entry point."""
 import asyncio
 import logging
 
@@ -17,7 +17,7 @@ async def main() -> None:
         token=BOT_TOKEN,
         database_url=DATABASE_URL,
         owner_id=OWNER_ID,
-        version="3.0.0",
+        version=BOT_VERSION,
         poll_timeout=POLL_TIMEOUT,
     )
     await bot.run()
