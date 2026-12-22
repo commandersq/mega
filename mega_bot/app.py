@@ -78,7 +78,7 @@ def _message_data(message):
     if hasattr(new_members, "new_chat_members"):
         new_members = new_members.new_chat_members or []
     return {
-        "message_id": _value(message, "message_id"),
+        "message_id": _value(message, "message_id", "id"),
         "from": sender,
         "chat": chat,
         "text": _value(message, "text"),
