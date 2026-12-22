@@ -245,7 +245,9 @@ class MegaBot:
             [{"text": "پیوی 💬", "callback_data": f"gopenpv:{group_id}"}],
             [{"text": "گروه 👥", "callback_data": f"gopengroup:{group_id}"}],
         ]
-        await self.edit(chat_id, message_id, text, keyboard)
+        # The command message belongs to the user, so Bale does not allow
+        # the bot to edit it. Send the choice as a new bot-owned message.
+        await self.send(chat_id, text, keyboard)
 
     async def handle_update(self, update: dict):
         member_update = update.get("my_chat_member")
