@@ -904,6 +904,8 @@ class MegaBot:
             await self.answer_callback(callback["id"])
             if not chat_id or not message_id or not user_id:
                 return
+            if data == "home" or data.startswith(("filters:", "schedule:", "gback:", "gclose:")):
+                await self.clear_private_state(int(user_id))
             if data.startswith(("lockcat:", "locktoggle:", "chatlock:", "betrayal:",
                                 "filters:", "filterdel:", "filteradd:", "filteredit:",
                                 "schedule:", "scheduleadd:", "scheduledel:")):
