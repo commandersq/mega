@@ -1,6 +1,7 @@
 """MEGA BOT powered by the official python-bale-bot SDK."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import json
@@ -9,8 +10,8 @@ from zoneinfo import ZoneInfo
 from typing import Any
 
 import asyncpg
-from bale import Bot as BaleClient
-from bale import InlineKeyboardButton, InlineKeyboardMarkup
+from pyrobale.client import Client as BaleClient
+from pyrobale.objects import InlineKeyboardMarkup
 
 
 class StyledInlineKeyboardButton(InlineKeyboardButton):
@@ -49,9 +50,12 @@ def _user_data(user):
 def _chat_data(chat):
     if not chat:
         return None
+    chat_type = _value(chat, "type")
+    if hasattr(chat_type, "value"):
+        chat_type = chat_type.value
     return {
         "id": _value(chat, "id"),
-        "type": _value(chat, "type"),
+        "type": chat_type,
         "title": _value(chat, "title", default=""),
     }
 
@@ -76,8 +80,10 @@ def _message_data(message):
     video = _file_data(_value(message, "video"))
     audio = _file_data(_value(message, "audio"))
     animation = _file_data(_value(message, "animation"))
-    photos = _value(message, "photos", default=[]) or []
+    photos = _value(message, "photos", "photo", default=[]) or []
     new_members = _value(message, "new_chat_members", default=[]) or []
+    if hasattr(new_members, "new_chat_members"):
+        new_members = new_members.new_chat_members or []
     return {
         "message_id": _value(message, "message_id"),
         "from": sender,
@@ -146,22 +152,27 @@ class MegaBot:
         if rows is None:
             return None
         markup = InlineKeyboardMarkup()
-        for row_index, row in enumerate(rows, start=1):
+        for row_index, row in enumerate(rows):
+            if row_index:
+                markup.add_row()
             for item in row:
-                markup.add(StyledInlineKeyboardButton(
-                    text=item.get("text", ""),
-                    callback_data=item.get("callback_data"),
-                    url=item.get("url"),
-                    style=item.get("style", "primary"),
-                ), row=row_index)
+                button_args = {"text": item.get("text", "")}
+                if item.get("callback_data") is not None:
+                    button_args["callback_data"] = item["callback_data"]
+                elif item.get("url") is not None:
+                    button_args["url"] = item["url"]
+                else:
+                    continue
+                markup.add_button(**button_args)
+                style = item.get("style")
+                if style:
+                    markup.inline_keyboard[-1][-1]["style"] = style
         return markup
 
     async def api(self, method: str, **data):
         try:
             if method == "getChatMember":
                 wanted_id = int(data["user_id"])
-                # First inspect the administrators list; this avoids the SDK's
-                # documented get_chat_member permission limitation for other users.
                 admins = await self.client.get_chat_administrators(data["chat_id"])
                 for member in admins or []:
                     user = _value(member, "user")
@@ -170,21 +181,9 @@ class MegaBot:
                             "status": _value(member, "status"),
                             "user": _user_data(user),
                         }}
-
-                # Some APIs omit bots from the administrators list, so verify
-                # the bot itself directly as a fallback.
-                if wanted_id == int(self.bot_id or 0):
-                    member = await self.client.get_chat_member(data["chat_id"], wanted_id)
-                    if member:
-                        return {"ok": True, "result": {
-                            "status": _value(member, "status"),
-                            "user": _user_data(_value(member, "user")),
-                        }}
-                    return {"ok": True, "result": {"status": "left", "user": None}}
-
                 return {"ok": True, "result": {"status": "member", "user": None}}
             if method == "getMe":
-                user = await self.client.get_me()
+                user = self.client.me or await self.client.get_me()
                 return {"ok": user is not None, "result": _user_data(user)}
             if method == "deleteMessage":
                 result = await self.client.delete_message(data["chat_id"], data["message_id"])
@@ -195,89 +194,42 @@ class MegaBot:
                 result = await self.client.promote_chat_member(chat_id, user_id, **payload)
                 return {"ok": bool(result), "result": result}
             if method == "unbanChatMember":
-                result = await self.client.unban_chat_member(
-                    data["chat_id"], data["user_id"], only_if_banned=True
-                )
+                result = await self.client.unban_chat_member(data["chat_id"], data["user_id"])
                 return {"ok": bool(result), "result": result}
-            raise ValueError(f"Unsupported python-bale-bot operation: {method}")
+            raise ValueError(f"Unsupported PyroBale operation: {method}")
         except Exception as exc:
-            log.warning("python-bale-bot %s failed: %s", method, exc)
+            log.warning("PyroBale %s failed: %s", method, exc)
             return {"ok": False, "description": str(exc)}
 
     async def send(self, chat_id: int, text: str, keyboard=None):
         return await self.client.send_message(
-            chat_id, text, components=self._keyboard(keyboard)
+            chat_id, text, reply_markup=self._keyboard(keyboard)
         )
 
     async def edit(self, chat_id: int, message_id: int, text: str, keyboard=None):
         return await self.client.edit_message(
-            chat_id, message_id, text, components=self._keyboard(keyboard)
+            chat_id, message_id, text, reply_markup=self._keyboard(keyboard)
         )
 
-    async def answer_callback(self, callback_id: str, text: str = ""):
-        # python-bale-bot acknowledges callback events in its event dispatcher.
-        return None
+    async def answer_callback(self, callback_id: str, text: str = "", show_alert: bool = False):
+        return await self.client.answer_callback_query(
+            callback_id, text=text or None, show_alert=show_alert
+        )
 
     def _register_events(self):
-        @self.client.event
-        async def on_before_ready():
-            await self.client.delete_webhook()
-            await self.init_db()
-
-        @self.client.event
+        @self.client.on_ready()
         async def on_ready():
-            self.bot_id = int(_value(self.client.user, "id") or 0)
-            log.info("MEGA BOT started through python-bale-bot as id %s", self.bot_id)
+            await self.init_db()
+            self.bot_id = int(_value(self.client.me, "id") or 0)
+            log.info("MEGA BOT started through PyroBale as id %s", self.bot_id)
 
-        @self.client.event
-        async def on_message(message):
-            try:
-                await self.handle_update({"message": _message_data(message)})
-            except Exception:
-                log.exception("Message handling failed")
-
-        @self.client.event
-        async def on_message_edit(message):
-            try:
-                await self.handle_update({"edited_message": _message_data(message)})
-            except Exception:
-                log.exception("Edited-message handling failed")
-
-        @self.client.event
-        async def on_callback(callback):
-            try:
-                await self.handle_update({"callback_query": {
-                    "id": _value(callback, "id"),
-                    "data": _value(callback, "data", default=""),
-                    "from": _user_data(_value(callback, "from_user", "user")),
-                    "message": _message_data(_value(callback, "message")),
-                }})
-            except Exception:
-                log.exception("Callback handling failed")
-
-        @self.client.event
-        async def on_member_chat_leave(message, chat, user):
-            try:
-                actor = _user_data(_value(message, "from_user", "author"))
-                target = _user_data(user)
-                if actor and target and actor.get("id") != target.get("id"):
-                    await self.check_admin_betrayal({
-                        "chat_member": {
-                            "chat": _chat_data(chat),
-                            "from": actor,
-                            "old_chat_member": {"status": "member", "user": target},
-                            "new_chat_member": {"status": "kicked", "user": target},
-                        }
-                    })
-            except Exception:
-                log.exception("Member-leave event handling failed")
-
-        @self.client.event
+        @self.client.on_update()
         async def on_update(update):
-            for field in ("chat_member", "my_chat_member"):
-                event = _value(update, field)
-                if event:
-                    await self.handle_update({field: _member_change_data(event)})
+            try:
+                raw_update = _value(update, "json", default={}) or {}
+                await self.handle_update(raw_update)
+            except Exception:
+                log.exception("Update handling failed")
 
 
     async def init_db(self):
@@ -331,6 +283,13 @@ class MegaBot:
                     end_time TIME NOT NULL,
                     created_by BIGINT NOT NULL,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            await conn.execute("""
+                CREATE TABLE IF NOT EXISTS mega_private_states (
+                    user_id BIGINT PRIMARY KEY,
+                    state JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )
             """)
 
@@ -535,6 +494,103 @@ class MegaBot:
                 ON CONFLICT(chat_id) DO UPDATE
                 SET settings=EXCLUDED.settings, updated_at=NOW()
             """, chat_id, json.dumps(settings, ensure_ascii=False))
+
+    async def set_private_state(self, user_id: int, state: dict):
+        async with self.db.acquire() as conn:
+            await conn.execute("""
+                INSERT INTO mega_private_states(user_id, state, updated_at)
+                VALUES($1, $2::jsonb, NOW())
+                ON CONFLICT(user_id) DO UPDATE
+                SET state=EXCLUDED.state, updated_at=NOW()
+            """, user_id, json.dumps(state, ensure_ascii=False))
+
+    async def get_private_state(self, user_id: int) -> dict:
+        if not self.db:
+            return {}
+        async with self.db.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT state FROM mega_private_states WHERE user_id=$1", user_id
+            )
+        if not row or not row["state"]:
+            return {}
+        raw = row["state"]
+        return json.loads(raw) if isinstance(raw, str) else dict(raw)
+
+    async def clear_private_state(self, user_id: int):
+        if self.db:
+            async with self.db.acquire() as conn:
+                await conn.execute("DELETE FROM mega_private_states WHERE user_id=$1", user_id)
+
+    async def request_private_input(self, chat_id: int, message_id: int, user_id: int,
+                                    group_id: int, state: dict, prompt: str,
+                                    back_callback: str):
+        await self.set_private_state(user_id, {"group_id": int(group_id), **state})
+        keyboard = [[{"text": "بازگشت", "callback_data": back_callback, "style": "primary"}]]
+        if int(chat_id) == int(user_id):
+            await self.edit(chat_id, message_id, prompt, keyboard)
+            return
+        await self.edit(
+            chat_id, message_id,
+            "برای ادامه، پیوی مگا بات رو باز کن و پیام راهنما رو دنبال کن.",
+            []
+        )
+        try:
+            await self.send(user_id, prompt, keyboard)
+        except Exception as exc:
+            log.warning("Could not send private input prompt to %s: %s", user_id, exc)
+            await self.send(chat_id, "ابتدا در پیوی مگا بات /start را بزن و دوباره این گزینه را انتخاب کن.")
+
+    async def handle_private_input(self, user_id: int, text: str) -> bool:
+        state = await self.get_private_state(user_id)
+        if not state:
+            return False
+        group_id = int(state.get("group_id") or 0)
+        if not group_id:
+            await self.clear_private_state(user_id)
+            return False
+        if not await self.is_admin(group_id, user_id):
+            await self.clear_private_state(user_id)
+            await self.send(user_id, "دسترسی مدیریت این گروه برای ثبت تغییر تأیید نشد.")
+            return True
+
+        kind = state.get("type")
+        if kind == "filter_add":
+            async with self.db.acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO mega_group_filters(chat_id,phrase) VALUES($1,$2) ON CONFLICT DO NOTHING",
+                    group_id, text[:100]
+                )
+            confirmation = "عبارت به فهرست فیلترهای گروه اضافه شد."
+        elif kind == "filter_edit":
+            async with self.db.acquire() as conn:
+                result = await conn.execute(
+                    "UPDATE mega_group_filters SET phrase=$1 WHERE id=$2 AND chat_id=$3",
+                    text[:100], int(state["filter_id"]), group_id
+                )
+            confirmation = "عبارت فیلتر ویرایش شد." if result.endswith(" 1") else "عبارت موردنظر پیدا نشد."
+        elif kind == "schedule_add":
+            normalized = text.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+            match = re.search(r"(\d{1,2}):(\d{2})\s*(?:تا|[-–])\s*(\d{1,2}):(\d{2})", normalized)
+            if not match:
+                await self.send(user_id, "فرمت زمان درست نیست. نمونه: 22:00 تا 07:00")
+                return True
+            sh, sm, eh, em = map(int, match.groups())
+            if sh > 23 or eh > 23 or sm > 59 or em > 59 or (sh == eh and sm == em):
+                await self.send(user_id, "ساعت واردشده معتبر نیست یا شروع و پایان یکسان است.")
+                return True
+            async with self.db.acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO mega_group_schedules(chat_id,start_time,end_time,created_by) VALUES($1,$2::time,$3::time,$4)",
+                    group_id, f"{sh:02d}:{sm:02d}", f"{eh:02d}:{em:02d}", user_id
+                )
+            confirmation = f"قفل زمان‌بندی برای گروه ثبت شد: {sh:02d}:{sm:02d} تا {eh:02d}:{em:02d}"
+        else:
+            await self.clear_private_state(user_id)
+            return False
+
+        await self.clear_private_state(user_id)
+        await self.send(user_id, f"انجام شد. {confirmation}")
+        return True
 
     def lock_menu(self, chat_id: int, settings: dict):
         keyboard = [[{"text": "مدیا و محتوا", "callback_data": f"lockcat:media:{chat_id}", "style": "primary"}],
@@ -883,34 +939,30 @@ class MegaBot:
                 await self.show_filters(int(chat_id), int(message_id), int(group_id))
             elif data.startswith("filteredit:"):
                 _, filter_id, group_id = data.split(":", 2)
-                settings = await self.get_group_settings(int(group_id))
-                settings["awaiting_filter_edit"] = {"user_id": int(user_id), "filter_id": int(filter_id)}
-                await self.save_group_settings(int(group_id), settings)
-                await self.edit(int(chat_id), int(message_id),
-                    "متن جدید عبارت فیلتر را در گروه ارسال کن:",
-                    [[{"text": " بازگشت", "callback_data": f"filters:{group_id}"}]])
+                await self.request_private_input(
+                    int(chat_id), int(message_id), int(user_id), int(group_id),
+                    {"type": "filter_edit", "filter_id": int(filter_id)},
+                    "متن جدید عبارت فیلتر را در پیوی مگا بات بفرست:",
+                    f"filters:{group_id}",
+                )
             elif data.startswith("filteradd:"):
                 group_id = int(data.split(":", 1)[1])
-                await self.edit(int(chat_id), int(message_id),
-                    "عبارت موردنظر را در گروه به‌صورت پیام بعدی بفرست تا به فیلترها اضافه شود.",
-                    [[{"text": " بازگشت", "callback_data": f"filters:{group_id}"}]])
-                if self.db:
-                    async with self.db.acquire() as conn:
-                        await conn.execute("""
-                            INSERT INTO mega_group_settings(chat_id,settings) VALUES($1,$2::jsonb)
-                            ON CONFLICT(chat_id) DO UPDATE SET settings =
-                            mega_group_settings.settings || $2::jsonb
-                        """, int(group_id), json.dumps({"awaiting_filter": int(user_id)}))
+                await self.request_private_input(
+                    int(chat_id), int(message_id), int(user_id), group_id,
+                    {"type": "filter_add"},
+                    "عبارت موردنظر را همین‌جا در پیوی بفرست تا به فیلترهای همین گروه اضافه شود.",
+                    f"filters:{group_id}",
+                )
             elif data.startswith("schedule:"):
                 await self.show_schedules(int(chat_id), int(message_id), int(data.split(":", 1)[1]))
             elif data.startswith("scheduleadd:"):
                 group_id = int(data.split(":", 1)[1])
-                settings = await self.get_group_settings(group_id)
-                settings["awaiting_schedule"] = int(user_id)
-                await self.save_group_settings(group_id, settings)
-                await self.edit(int(chat_id), int(message_id),
-                    "بازه را به این شکل در گروه بفرست:\n22:00 تا 07:00\n\nدر این ساعت‌ها پیام ممبرها قفل می‌شود.",
-                    [[{"text": " بازگشت", "callback_data": f"schedule:{group_id}"}]])
+                await self.request_private_input(
+                    int(chat_id), int(message_id), int(user_id), group_id,
+                    {"type": "schedule_add"},
+                    "بازه را در همین پیوی به این شکل بفرست:\n22:00 تا 07:00\n\nدر این ساعت‌ها پیام اعضای گروه قفل می‌شود.",
+                    f"schedule:{group_id}",
+                )
             elif data.startswith("scheduledel:"):
                 _, schedule_id, group_id = data.split(":", 2)
                 async with self.db.acquire() as conn:
@@ -950,6 +1002,9 @@ class MegaBot:
             return
         if chat.get("type") in ("group", "supergroup"):
             await self.remember_group(chat)
+            group_text = (message.get("text") or "").strip()
+            if group_text.split("@", 1)[0].strip() in ("/start", "/استارت", "start", "استارت"):
+                return
 
             # Bale reports a newly added bot through the message service field
             # "new_chat_members". Check the actual bot ID before welcoming.
@@ -970,45 +1025,6 @@ class MegaBot:
 
             text = (message.get("text") or "").strip()
             sender_id = int((message.get("from") or {}).get("id", 0))
-            settings = await self.get_group_settings(int(chat_id))
-            if settings.get("awaiting_filter") == sender_id and text:
-                async with self.db.acquire() as conn:
-                    await conn.execute("INSERT INTO mega_group_filters(chat_id,phrase) VALUES($1,$2) ON CONFLICT DO NOTHING",
-                                       int(chat_id), text[:100])
-                settings.pop("awaiting_filter", None)
-                await self.save_group_settings(int(chat_id), settings)
-                await self.send(int(chat_id), "✅ عبارت به فهرست فیلترهای گروه اضافه شد.")
-                return
-            edit_request = settings.get("awaiting_filter_edit") or {}
-            if edit_request.get("user_id") == sender_id and text:
-                async with self.db.acquire() as conn:
-                    await conn.execute(
-                        "UPDATE mega_group_filters SET phrase=$1 WHERE id=$2 AND chat_id=$3",
-                        text[:100], int(edit_request["filter_id"]), int(chat_id)
-                    )
-                settings.pop("awaiting_filter_edit", None)
-                await self.save_group_settings(int(chat_id), settings)
-                await self.send(int(chat_id), "✅ عبارت فیلتر ویرایش شد.")
-                return
-            if settings.get("awaiting_schedule") == sender_id and text:
-                normalized = text.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
-                match = re.search(r"(\d{1,2}):(\d{2})\s*(?:تا|[-–])\s*(\d{1,2}):(\d{2})", normalized)
-                if not match:
-                    await self.send(int(chat_id), "فرمت زمان درست نیست. نمونه: 22:00 تا 07:00")
-                    return
-                sh, sm, eh, em = map(int, match.groups())
-                if sh > 23 or eh > 23 or sm > 59 or em > 59 or (sh == eh and sm == em):
-                    await self.send(int(chat_id), "ساعت واردشده معتبر نیست یا شروع و پایان یکسان است.")
-                    return
-                async with self.db.acquire() as conn:
-                    await conn.execute(
-                        "INSERT INTO mega_group_schedules(chat_id,start_time,end_time,created_by) VALUES($1,$2::time,$3::time,$4)",
-                        int(chat_id), f"{sh:02d}:{sm:02d}", f"{eh:02d}:{em:02d}", sender_id
-                    )
-                settings.pop("awaiting_schedule", None)
-                await self.save_group_settings(int(chat_id), settings)
-                await self.send(int(chat_id), f"✅ قفل زمان‌بندی ثبت شد: {sh:02d}:{sm:02d} تا {eh:02d}:{em:02d}")
-                return
             if await self.moderate_group_message(int(chat_id), message):
                 return
             normalized_text = " ".join(text.replace("\u200c", " ").split())
@@ -1023,8 +1039,10 @@ class MegaBot:
         text = (message.get("text") or "").strip()
         if text.startswith("/start") or text in ("استارت", "start", "/استارت"):
             await self.start_private(int(chat_id))
+            return
+        sender_id = int((message.get("from") or {}).get("id") or chat_id)
+        if text and await self.handle_private_input(sender_id, text):
+            return
 
     def run(self):
-        # The SDK owns the event loop; the async database pool is created and
-        # used inside that same loop and is released when the process exits.
-        self.client.run()
+        self.client.run(timeout=self.poll_timeout)
