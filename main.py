@@ -1,4 +1,4 @@
-"""MEGA BOT entry point using python-bale-bot."""
+"""MEGA BOT entry point using PyroBale."""
 import logging
 
 from config import BOT_TOKEN, DATABASE_URL, OWNER_ID, BOT_VERSION, POLL_TIMEOUT, LOG_LEVEL
