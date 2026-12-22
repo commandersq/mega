@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -298,7 +299,10 @@ class MegaBot:
             row = await conn.fetchrow(
                 "SELECT settings FROM mega_group_settings WHERE chat_id=$1", chat_id
             )
-        return dict(row["settings"] or {}) if row else {}
+        if not row or not row["settings"]:
+            return {}
+        raw = row["settings"]
+        return json.loads(raw) if isinstance(raw, str) else dict(raw)
 
     async def save_group_settings(self, chat_id: int, settings: dict):
         async with self.db.acquire() as conn:
@@ -307,7 +311,7 @@ class MegaBot:
                 VALUES($1, $2::jsonb, NOW())
                 ON CONFLICT(chat_id) DO UPDATE
                 SET settings=EXCLUDED.settings, updated_at=NOW()
-            """, chat_id, __import__("json").dumps(settings, ensure_ascii=False))
+            """, chat_id, json.dumps(settings, ensure_ascii=False))
 
     def lock_menu(self, chat_id: int, settings: dict):
         keyboard = [[{"text": "مدیا و محتوا", "callback_data": f"lockcat:media:{chat_id}"}],
@@ -371,8 +375,10 @@ class MegaBot:
                     SELECT last_warned_at FROM mega_group_warnings
                     WHERE chat_id=$1 AND user_id=$2
                 """, chat_id, int(user_id))
-                should_warn = not row or (datetime.now(TEHRAN).replace(tzinfo=None) -
-                    row["last_warned_at"].replace(tzinfo=None)).total_seconds() >= 5 * 3600
+                should_warn = not row or await conn.fetchval(
+                    "SELECT $1::timestamptz <= NOW() - INTERVAL '5 hours'",
+                    row["last_warned_at"]
+                )
                 if should_warn:
                     await conn.execute("""
                         INSERT INTO mega_group_warnings(chat_id,user_id,last_warned_at)
@@ -523,6 +529,19 @@ class MegaBot:
             await self.answer_callback(callback["id"])
             if not chat_id or not message_id or not user_id:
                 return
+            if data.startswith(("lockcat:", "locktoggle:", "chatlock:", "betrayal:",
+                                "filters:", "filterdel:", "filteradd:", "schedule:")):
+                parts = data.split(":")
+                try:
+                    guarded_group_id = int(parts[-1])
+                    actor = await self.api("getChatMember", chat_id=guarded_group_id,
+                                           user_id=int(user_id))
+                    actor_status = (actor.get("result") or {}).get("status")
+                    if actor_status not in ("creator", "administrator", "owner"):
+                        await self.answer_callback(callback["id"], "فقط مدیران گروه اجازه تغییر تنظیمات را دارند.")
+                        return
+                except (ValueError, TypeError):
+                    return
             if data == "home":
                 text = (
                     f"{greeting()}\n\n"
@@ -596,7 +615,7 @@ class MegaBot:
                             INSERT INTO mega_group_settings(chat_id,settings) VALUES($1,$2::jsonb)
                             ON CONFLICT(chat_id) DO UPDATE SET settings =
                             mega_group_settings.settings || $2::jsonb
-                        """, int(group_id), __import__("json").dumps({"awaiting_filter": int(user_id)}))
+                        """, int(group_id), json.dumps({"awaiting_filter": int(user_id)}))
             elif data.startswith("schedule:"):
                 await self.show_schedules(int(chat_id), int(message_id), int(data.split(":", 1)[1]))
             elif data.startswith("gback:"):
