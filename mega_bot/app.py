@@ -392,7 +392,10 @@ class MegaBot:
             notice = (f"⚠️ اخطار دوستانه برای {name}\n\n"
                       f"پیامت به‌دلیل رعایت‌نشدن قوانین گروه حذف شد.\n"
                       f"دلیل: {reason}\n\nلطفاً قوانین گروه را رعایت کن. 🌿")
-            await self.send(chat_id, notice)
+            try:
+                await self.send(int(user_id), notice)
+            except Exception:
+                await self.send(chat_id, notice)
 
     async def moderate_group_message(self, chat_id: int, message: dict) -> bool:
         sender = message.get("from") or {}
@@ -423,10 +426,10 @@ class MegaBot:
         text = (message.get("text") or message.get("caption") or "").strip()
         if not reason and text and locks.get("english") and any("a" <= ch.lower() <= "z" for ch in text):
             reason = "ارسال متن انگلیسی قفل است"
-        if not reason and text and locks.get("link") and re.search(r"(https?://|www\\.|t\\.me/|ble\\.ir/|@[A-Za-z0-9_]{3,})", text, re.I):
+        if not reason and text and locks.get("link") and re.search(r"(https?://|www\.|t\.me/|ble\.ir/|@[A-Za-z0-9_]{3,})", text, re.I):
             reason = "ارسال لینک و آیدی قفل است"
         if not reason and text and locks.get("profanity"):
-            bad_terms = settings.get("profanity_terms", [])
+            bad_terms = settings.get("profanity_terms") or ["احمق", "بی‌شعور", "عوضی", "حرومزاده", "بی ادب"]
             if any(term and term.casefold() in text.casefold() for term in bad_terms):
                 reason = "استفاده از واژه نامناسب مجاز نیست"
         if not reason and text and self.db:
