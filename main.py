@@ -1,12 +1,11 @@
-"""MEGA BOT entry point."""
-import asyncio
+"""MEGA BOT entry point using python-bale-bot."""
 import logging
 
 from config import BOT_TOKEN, DATABASE_URL, OWNER_ID, BOT_VERSION, POLL_TIMEOUT, LOG_LEVEL
 from mega_bot.app import MegaBot
 
 
-async def main() -> None:
+def main() -> None:
     logging.basicConfig(
         level=getattr(logging, LOG_LEVEL.upper(), logging.INFO),
         format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
@@ -20,8 +19,8 @@ async def main() -> None:
         version=BOT_VERSION,
         poll_timeout=POLL_TIMEOUT,
     )
-    await bot.run()
+    bot.run()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()
