@@ -1,0 +1,613 @@
+{
+  "reference_moment": "2020-01-01",
+  "notes": "Factual country and economy baseline for the fictional strategy game. Conflict and weapons data intentionally excluded.",
+  "countries": [
+    {
+      "country_code": "IR",
+      "name_en": "Iran",
+      "name_fa": "ایران",
+      "flag": "🇮🇷",
+      "capital": "Tehran",
+      "population": 82913906,
+      "gdp_usd": 258000000000,
+      "currency_code": "IRR",
+      "currency_name": "Iranian rial",
+      "government_type": "Islamic Republic",
+      "leader_name": "Hassan Rouhani",
+      "leader_title": "President",
+      "region": "Asia / Middle East",
+      "sectors": [
+        "oil and gas",
+        "agriculture",
+        "manufacturing"
+      ]
+    },
+    {
+      "country_code": "CN",
+      "name_en": "China",
+      "name_fa": "چین",
+      "flag": "🇨🇳",
+      "capital": "Beijing",
+      "population": 1397715000,
+      "gdp_usd": 14280000000000,
+      "currency_code": "CNY",
+      "currency_name": "Chinese yuan (renminbi)",
+      "government_type": "Socialist republic (one-party)",
+      "leader_name": "Xi Jinping",
+      "leader_title": "President / CPC General Secretary",
+      "region": "Asia",
+      "sectors": [
+        "manufacturing",
+        "technology",
+        "infrastructure"
+      ]
+    },
+    {
+      "country_code": "IN",
+      "name_en": "India",
+      "name_fa": "هند",
+      "flag": "🇮🇳",
+      "capital": "New Delhi",
+      "population": 1366417754,
+      "gdp_usd": 2870000000000,
+      "currency_code": "INR",
+      "currency_name": "Indian rupee",
+      "government_type": "Federal parliamentary republic",
+      "leader_name": "Narendra Modi",
+      "leader_title": "Prime Minister",
+      "region": "Asia",
+      "sectors": [
+        "services",
+        "IT",
+        "agriculture",
+        "manufacturing"
+      ]
+    },
+    {
+      "country_code": "JP",
+      "name_en": "Japan",
+      "name_fa": "ژاپن",
+      "flag": "🇯🇵",
+      "capital": "Tokyo",
+      "population": 126264931,
+      "gdp_usd": 5080000000000,
+      "currency_code": "JPY",
+      "currency_name": "Japanese yen",
+      "government_type": "Constitutional monarchy / parliamentary",
+      "leader_name": "Shinzo Abe",
+      "leader_title": "Prime Minister",
+      "region": "Asia",
+      "sectors": [
+        "manufacturing",
+        "automotive",
+        "electronics",
+        "services"
+      ]
+    },
+    {
+      "country_code": "PK",
+      "name_en": "Pakistan",
+      "name_fa": "پاکستان",
+      "flag": "🇵🇰",
+      "capital": "Islamabad",
+      "population": 216565318,
+      "gdp_usd": 321000000000,
+      "currency_code": "PKR",
+      "currency_name": "Pakistani rupee",
+      "government_type": "Federal parliamentary republic",
+      "leader_name": "Imran Khan",
+      "leader_title": "Prime Minister",
+      "region": "Asia",
+      "sectors": [
+        "agriculture",
+        "textiles",
+        "services"
+      ]
+    },
+    {
+      "country_code": "TR",
+      "name_en": "Turkey",
+      "name_fa": "ترکیه",
+      "flag": "🇹🇷",
+      "capital": "Ankara",
+      "population": 83429615,
+      "gdp_usd": 761000000000,
+      "currency_code": "TRY",
+      "currency_name": "Turkish lira",
+      "government_type": "Presidential republic",
+      "leader_name": "Recep Tayyip Erdoğan",
+      "leader_title": "President",
+      "region": "Asia / Europe",
+      "sectors": [
+        "manufacturing",
+        "construction",
+        "services"
+      ]
+    },
+    {
+      "country_code": "SA",
+      "name_en": "Saudi Arabia",
+      "name_fa": "عربستان سعودی",
+      "flag": "🇸🇦",
+      "capital": "Riyadh",
+      "population": 34268528,
+      "gdp_usd": 793000000000,
+      "currency_code": "SAR",
+      "currency_name": "Saudi riyal",
+      "government_type": "Absolute monarchy",
+      "leader_name": "Salman bin Abdulaziz",
+      "leader_title": "King",
+      "region": "Middle East",
+      "sectors": [
+        "oil and gas",
+        "petrochemicals",
+        "services"
+      ]
+    },
+    {
+      "country_code": "KR",
+      "name_en": "South Korea",
+      "name_fa": "کره جنوبی",
+      "flag": "🇰🇷",
+      "capital": "Seoul",
+      "population": 51709098,
+      "gdp_usd": 1640000000000,
+      "currency_code": "KRW",
+      "currency_name": "South Korean won",
+      "government_type": "Presidential republic",
+      "leader_name": "Moon Jae-in",
+      "leader_title": "President",
+      "region": "Asia",
+      "sectors": [
+        "electronics",
+        "automotive",
+        "shipbuilding"
+      ]
+    },
+    {
+      "country_code": "KP",
+      "name_en": "North Korea",
+      "name_fa": "کره شمالی",
+      "flag": "🇰🇵",
+      "capital": "Pyongyang",
+      "population": 25666161,
+      "currency_code": "KPW",
+      "currency_name": "North Korean won",
+      "government_type": "One-party socialist state",
+      "leader_name": "Kim Jong-un",
+      "leader_title": "Supreme Leader",
+      "region": "Asia",
+      "sectors": [
+        "state industry",
+        "mining",
+        "military"
+      ]
+    },
+    {
+      "country_code": "ID",
+      "name_en": "Indonesia",
+      "name_fa": "اندونزی",
+      "flag": "🇮🇩",
+      "capital": "Jakarta",
+      "population": 270625568,
+      "gdp_usd": 1120000000000,
+      "currency_code": "IDR",
+      "currency_name": "Indonesian rupiah",
+      "government_type": "Presidential republic",
+      "leader_name": "Joko Widodo",
+      "leader_title": "President",
+      "region": "Asia",
+      "sectors": [
+        "agriculture",
+        "manufacturing",
+        "services"
+      ]
+    },
+    {
+      "country_code": "DE",
+      "name_en": "Germany",
+      "name_fa": "آلمان",
+      "flag": "🇩🇪",
+      "capital": "Berlin",
+      "population": 83092962,
+      "gdp_usd": 3860000000000,
+      "currency_code": "EUR",
+      "currency_name": "Euro",
+      "government_type": "Federal parliamentary republic",
+      "leader_name": "Angela Merkel",
+      "leader_title": "Chancellor",
+      "region": "Europe",
+      "sectors": [
+        "manufacturing",
+        "automotive",
+        "machinery",
+        "services"
+      ]
+    },
+    {
+      "country_code": "FR",
+      "name_en": "France",
+      "name_fa": "فرانسه",
+      "flag": "🇫🇷",
+      "capital": "Paris",
+      "population": 67059887,
+      "gdp_usd": 2720000000000,
+      "currency_code": "EUR",
+      "currency_name": "Euro",
+      "government_type": "Semi-presidential republic",
+      "leader_name": "Emmanuel Macron",
+      "leader_title": "President",
+      "region": "Europe",
+      "sectors": [
+        "services",
+        "aerospace",
+        "luxury",
+        "agriculture"
+      ]
+    },
+    {
+      "country_code": "GB",
+      "name_en": "United Kingdom",
+      "name_fa": "بریتانیا",
+      "flag": "🇬🇧",
+      "capital": "London",
+      "population": 66834405,
+      "gdp_usd": 2830000000000,
+      "currency_code": "GBP",
+      "currency_name": "Pound sterling",
+      "government_type": "Constitutional monarchy / parliamentary",
+      "leader_name": "Boris Johnson",
+      "leader_title": "Prime Minister",
+      "region": "Europe",
+      "sectors": [
+        "services",
+        "finance",
+        "aerospace"
+      ]
+    },
+    {
+      "country_code": "RU",
+      "name_en": "Russia",
+      "name_fa": "روسیه",
+      "flag": "🇷🇺",
+      "capital": "Moscow",
+      "population": 144373535,
+      "gdp_usd": 1690000000000,
+      "currency_code": "RUB",
+      "currency_name": "Russian ruble",
+      "government_type": "Federal semi-presidential republic",
+      "leader_name": "Vladimir Putin",
+      "leader_title": "President",
+      "region": "Europe / Asia",
+      "sectors": [
+        "energy",
+        "defense industry",
+        "resources"
+      ]
+    },
+    {
+      "country_code": "IT",
+      "name_en": "Italy",
+      "name_fa": "ایتالیا",
+      "flag": "🇮🇹",
+      "capital": "Rome",
+      "population": 60297396,
+      "gdp_usd": 2000000000000,
+      "currency_code": "EUR",
+      "currency_name": "Euro",
+      "government_type": "Parliamentary republic",
+      "leader_name": "Giuseppe Conte",
+      "leader_title": "Prime Minister",
+      "region": "Europe",
+      "sectors": [
+        "manufacturing",
+        "fashion",
+        "tourism",
+        "services"
+      ]
+    },
+    {
+      "country_code": "ES",
+      "name_en": "Spain",
+      "name_fa": "اسپانیا",
+      "flag": "🇪🇸",
+      "capital": "Madrid",
+      "population": 47131368,
+      "gdp_usd": 1390000000000,
+      "currency_code": "EUR",
+      "currency_name": "Euro",
+      "government_type": "Parliamentary constitutional monarchy",
+      "leader_name": "Pedro Sánchez",
+      "leader_title": "Prime Minister",
+      "region": "Europe",
+      "sectors": [
+        "tourism",
+        "services",
+        "manufacturing"
+      ]
+    },
+    {
+      "country_code": "PL",
+      "name_en": "Poland",
+      "name_fa": "لهستان",
+      "flag": "🇵🇱",
+      "capital": "Warsaw",
+      "population": 37970874,
+      "gdp_usd": 596000000000,
+      "currency_code": "PLN",
+      "currency_name": "Polish złoty",
+      "government_type": "Parliamentary republic",
+      "leader_name": "Mateusz Morawiecki",
+      "leader_title": "Prime Minister",
+      "region": "Europe",
+      "sectors": [
+        "manufacturing",
+        "services",
+        "agriculture"
+      ]
+    },
+    {
+      "country_code": "UA",
+      "name_en": "Ukraine",
+      "name_fa": "اوکراین",
+      "flag": "🇺🇦",
+      "capital": "Kyiv",
+      "population": 44385155,
+      "gdp_usd": 154000000000,
+      "currency_code": "UAH",
+      "currency_name": "Ukrainian hryvnia",
+      "government_type": "Semi-presidential republic",
+      "leader_name": "Volodymyr Zelenskyy",
+      "leader_title": "President",
+      "region": "Europe",
+      "sectors": [
+        "agriculture",
+        "industry",
+        "services"
+      ]
+    },
+    {
+      "country_code": "SE",
+      "name_en": "Sweden",
+      "name_fa": "سوئد",
+      "flag": "🇸🇪",
+      "capital": "Stockholm",
+      "population": 10285453,
+      "gdp_usd": 531000000000,
+      "currency_code": "SEK",
+      "currency_name": "Swedish krona",
+      "government_type": "Parliamentary constitutional monarchy",
+      "leader_name": "Stefan Löfven",
+      "leader_title": "Prime Minister",
+      "region": "Europe",
+      "sectors": [
+        "manufacturing",
+        "tech",
+        "services"
+      ]
+    },
+    {
+      "country_code": "US",
+      "name_en": "United States",
+      "name_fa": "ایالات متحده",
+      "flag": "🇺🇸",
+      "capital": "Washington, D.C.",
+      "population": 328239523,
+      "gdp_usd": 21400000000000,
+      "currency_code": "USD",
+      "currency_name": "United States dollar",
+      "government_type": "Federal presidential republic",
+      "leader_name": "Donald Trump",
+      "leader_title": "President",
+      "region": "Americas",
+      "sectors": [
+        "services",
+        "technology",
+        "finance",
+        "energy"
+      ]
+    },
+    {
+      "country_code": "CA",
+      "name_en": "Canada",
+      "name_fa": "کانادا",
+      "flag": "🇨🇦",
+      "capital": "Ottawa",
+      "population": 37589262,
+      "gdp_usd": 1740000000000,
+      "currency_code": "CAD",
+      "currency_name": "Canadian dollar",
+      "government_type": "Federal parliamentary constitutional monarchy",
+      "leader_name": "Justin Trudeau",
+      "leader_title": "Prime Minister",
+      "region": "Americas",
+      "sectors": [
+        "resources",
+        "services",
+        "manufacturing"
+      ]
+    },
+    {
+      "country_code": "BR",
+      "name_en": "Brazil",
+      "name_fa": "برزیل",
+      "flag": "🇧🇷",
+      "capital": "Brasília",
+      "population": 211049527,
+      "gdp_usd": 1870000000000,
+      "currency_code": "BRL",
+      "currency_name": "Brazilian real",
+      "government_type": "Federal presidential republic",
+      "leader_name": "Jair Bolsonaro",
+      "leader_title": "President",
+      "region": "Americas",
+      "sectors": [
+        "agriculture",
+        "mining",
+        "services",
+        "industry"
+      ]
+    },
+    {
+      "country_code": "MX",
+      "name_en": "Mexico",
+      "name_fa": "مکزیک",
+      "flag": "🇲🇽",
+      "capital": "Mexico City",
+      "population": 127575529,
+      "gdp_usd": 1270000000000,
+      "currency_code": "MXN",
+      "currency_name": "Mexican peso",
+      "government_type": "Federal presidential republic",
+      "leader_name": "Andrés Manuel López Obrador",
+      "leader_title": "President",
+      "region": "Americas",
+      "sectors": [
+        "manufacturing",
+        "oil",
+        "services"
+      ]
+    },
+    {
+      "country_code": "AR",
+      "name_en": "Argentina",
+      "name_fa": "آرژانتین",
+      "flag": "🇦🇷",
+      "capital": "Buenos Aires",
+      "population": 44938712,
+      "gdp_usd": 445000000000,
+      "currency_code": "ARS",
+      "currency_name": "Argentine peso",
+      "government_type": "Federal presidential republic",
+      "leader_name": "Alberto Fernández",
+      "leader_title": "President",
+      "region": "Americas",
+      "sectors": [
+        "agriculture",
+        "industry",
+        "services"
+      ]
+    },
+    {
+      "country_code": "EG",
+      "name_en": "Egypt",
+      "name_fa": "مصر",
+      "flag": "🇪🇬",
+      "capital": "Cairo",
+      "population": 100388073,
+      "gdp_usd": 303000000000,
+      "currency_code": "EGP",
+      "currency_name": "Egyptian pound",
+      "government_type": "Presidential republic",
+      "leader_name": "Abdel Fattah el-Sisi",
+      "leader_title": "President",
+      "region": "Africa / Middle East",
+      "sectors": [
+        "services",
+        "energy",
+        "agriculture"
+      ]
+    },
+    {
+      "country_code": "ZA",
+      "name_en": "South Africa",
+      "name_fa": "آفریقای جنوبی",
+      "flag": "🇿🇦",
+      "capital": "Pretoria (administrative)",
+      "population": 58558270,
+      "gdp_usd": 351000000000,
+      "currency_code": "ZAR",
+      "currency_name": "South African rand",
+      "government_type": "Parliamentary republic",
+      "leader_name": "Cyril Ramaphosa",
+      "leader_title": "President",
+      "region": "Africa",
+      "sectors": [
+        "mining",
+        "services",
+        "manufacturing"
+      ]
+    },
+    {
+      "country_code": "NG",
+      "name_en": "Nigeria",
+      "name_fa": "نیجریه",
+      "flag": "🇳🇬",
+      "capital": "Abuja",
+      "population": 200963599,
+      "gdp_usd": 448000000000,
+      "currency_code": "NGN",
+      "currency_name": "Nigerian naira",
+      "government_type": "Federal presidential republic",
+      "leader_name": "Muhammadu Buhari",
+      "leader_title": "President",
+      "region": "Africa",
+      "sectors": [
+        "oil and gas",
+        "agriculture",
+        "services"
+      ]
+    },
+    {
+      "country_code": "AU",
+      "name_en": "Australia",
+      "name_fa": "استرالیا",
+      "flag": "🇦🇺",
+      "capital": "Canberra",
+      "population": 25364307,
+      "gdp_usd": 1390000000000,
+      "currency_code": "AUD",
+      "currency_name": "Australian dollar",
+      "government_type": "Federal parliamentary constitutional monarchy",
+      "leader_name": "Scott Morrison",
+      "leader_title": "Prime Minister",
+      "region": "Oceania",
+      "sectors": [
+        "resources",
+        "services",
+        "education"
+      ]
+    },
+    {
+      "country_code": "AE",
+      "name_en": "United Arab Emirates",
+      "name_fa": "امارات متحده عربی",
+      "flag": "🇦🇪",
+      "capital": "Abu Dhabi",
+      "population": 9770529,
+      "gdp_usd": 421000000000,
+      "currency_code": "AED",
+      "currency_name": "UAE dirham",
+      "government_type": "Federal monarchy",
+      "leader_name": "Khalifa bin Zayed Al Nahyan",
+      "leader_title": "President",
+      "region": "Middle East",
+      "sectors": [
+        "oil and gas",
+        "finance",
+        "logistics",
+        "tourism"
+      ]
+    },
+    {
+      "country_code": "IL",
+      "name_en": "Israel",
+      "name_fa": "اسرائیل",
+      "flag": "🇮🇱",
+      "capital": "Jerusalem (declared; contested internationally)",
+      "population": 9054000,
+      "gdp_usd": 395000000000,
+      "currency_code": "ILS",
+      "currency_name": "Israeli new shekel",
+      "government_type": "Parliamentary republic",
+      "leader_name": "Benjamin Netanyahu",
+      "leader_title": "Prime Minister",
+      "region": "Middle East",
+      "sectors": [
+        "technology",
+        "defense industry",
+        "services"
+      ]
+    }
+  ]
+}
