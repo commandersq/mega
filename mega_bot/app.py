@@ -250,6 +250,8 @@ class MegaBot:
         await self.send(chat_id, text, keyboard)
 
     async def handle_update(self, update: dict):
+        # Diagnostic trace: confirms which update types Bale actually delivers.
+        log.info("Received update fields: %s", list(update.keys()))
         member_update = update.get("my_chat_member")
         if member_update:
             chat = member_update.get("chat") or {}
@@ -363,7 +365,12 @@ class MegaBot:
                 await self.send(int(chat_id), welcome)
 
             text = (message.get("text") or "").strip()
-            if text == "پنل":
+            normalized_text = " ".join(text.replace("\\u200c", " ").split())
+            command_text = normalized_text.split("@", 1)[0].strip()
+            log.info("Group message received: chat_id=%s user_id=%s text=%r",
+                     chat_id, (message.get("from") or {}).get("id"), text)
+            if command_text == "پنل":
+                log.info("Group panel command matched in chat %s", chat_id)
                 await self.show_panel_location_choice(int(chat_id), int(message.get("message_id")),
                                                        int(chat_id), int((message.get("from") or {}).get("id", 0)))
             return
