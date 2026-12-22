@@ -773,7 +773,7 @@ class MegaBot:
                 reason = "ارسال پیام فورواردی قفل است"
         if not reason and text and locks.get("english") and any("a" <= ch.lower() <= "z" for ch in text):
             reason = "ارسال متن انگلیسی قفل است"
-        if not reason and text and locks.get("link") and re.search(r"(https?://|www\\.|t\\.me/|ble\\.ir/|@[A-Za-z0-9_]{3,})", text, re.I):
+        if not reason and text and locks.get("link") and re.search(r"(https?://|www\.|t\.me/|ble\.ir/|@[A-Za-z0-9_]{3,})", text, re.I):
             reason = "ارسال لینک و آیدی قفل است"
         if not reason and text and locks.get("profanity"):
             bad_terms = settings.get("profanity_terms") or ["احمق", "بی‌شعور", "عوضی", "حرومزاده", "بی ادب"]
