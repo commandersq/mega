@@ -67,7 +67,7 @@ def _message_data(message):
         return None
     forwarded_from = _user_data(_value(message, "forward_from"))
     forwarded_chat = _chat_data(_value(message, "forward_from_chat"))
-    sender = _user_data(_value(message, "from_user", "author"))
+    sender = _user_data(_value(message, "from_user", "user", "author"))
     chat = _chat_data(_value(message, "chat"))
     document = _file_data(_value(message, "document"))
     video = _file_data(_value(message, "video"))
@@ -167,15 +167,12 @@ class MegaBot:
         try:
             if method == "getChatMember":
                 wanted_id = int(data["user_id"])
-                admins = await self.client.get_chat_administrators(data["chat_id"])
-                for member in admins or []:
-                    user = _value(member, "user")
-                    if user and int(_value(user, "id", default=0) or 0) == wanted_id:
-                        return {"ok": True, "result": {
-                            "status": _value(member, "status"),
-                            "user": _user_data(user),
-                        }}
-                return {"ok": True, "result": {"status": "member", "user": None}}
+                member = await self.client.get_chat_member(data["chat_id"], wanted_id)
+                user = _value(member, "user")
+                return {"ok": True, "result": {
+                    "status": _value(member, "status", default="member"),
+                    "user": _user_data(user),
+                }}
             if method == "getMe":
                 user = self.client.me or await self.client.get_me()
                 return {"ok": user is not None, "result": _user_data(user)}
