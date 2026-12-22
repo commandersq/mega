@@ -12,6 +12,19 @@ import asyncpg
 from bale import Bot as BaleClient
 from bale import InlineKeyboardButton, InlineKeyboardMarkup
 
+
+class StyledInlineKeyboardButton(InlineKeyboardButton):
+    """Inline button that serializes Bale's native style field."""
+    __slots__ = ("style",)
+
+    def _lock(self):
+        return
+
+    def __init__(self, text: str, *, callback_data=None, url=None, style="primary"):
+        super().__init__(text=text, callback_data=callback_data, url=url)
+        self.style = style
+        self._locked = True
+
 log = logging.getLogger("mega_bot")
 TEHRAN = ZoneInfo("Asia/Tehran")
 GROUPS_PER_PAGE = 6
@@ -137,21 +150,29 @@ class MegaBot:
         markup = InlineKeyboardMarkup()
         for row_index, row in enumerate(rows, start=1):
             for item in row:
-                markup.add(InlineKeyboardButton(
+                markup.add(StyledInlineKeyboardButton(
                     text=item.get("text", ""),
                     callback_data=item.get("callback_data"),
                     url=item.get("url"),
+                    style=item.get("style", "primary"),
                 ), row=row_index)
         return markup
 
     async def api(self, method: str, **data):
         try:
             if method == "getChatMember":
-                member = await self.client.get_chat_member(data["chat_id"], data["user_id"])
-                return {"ok": member is not None, "result": {
-                    "status": _value(member, "status"),
-                    "user": _user_data(_value(member, "user")),
-                }}
+                # Use the administrators list: get_chat_member has a documented
+                # restriction when the bot lacks ban-member permission.
+                admins = await self.client.get_chat_administrators(data["chat_id"])
+                wanted_id = int(data["user_id"])
+                for member in admins or []:
+                    user = _value(member, "user")
+                    if user and int(_value(user, "id", default=0) or 0) == wanted_id:
+                        return {"ok": True, "result": {
+                            "status": _value(member, "status"),
+                            "user": _user_data(user),
+                        }}
+                return {"ok": True, "result": {"status": "member", "user": None}}
             if method == "getMe":
                 user = await self.client.get_me()
                 return {"ok": user is not None, "result": _user_data(user)}
@@ -346,12 +367,12 @@ class MegaBot:
             "اگر پنل نمایش داده نشد، بررسی کن ربات هنوز عضو گروه و مدیر باشه."
         )
         await self.edit(chat_id, message_id, text,
-                        [[{"text": "🟦 بازگشت به منو", "callback_data": "home"}]])
+                        [[{"text": "بازگشت به منو", "callback_data": "home", "style": "primary"}]])
 
     async def show_groups(self, chat_id: int, user_id: int, message_id: int, page: int = 0):
         if not self.db:
             await self.edit(chat_id, message_id, "دیتابیس هنوز آماده نیست؛ کمی بعد دوباره امتحان کن.",
-                            [[{"text": "🟦 بازگشت به منو", "callback_data": "home"}]])
+                            [[{"text": "بازگشت به منو", "callback_data": "home", "style": "primary"}]])
             return
 
         async with self.db.acquire() as conn:
@@ -390,7 +411,7 @@ class MegaBot:
             navigation.append({"text": "بعدی ▶️", "callback_data": f"my_groups:{page + 1}"})
         if navigation:
             keyboard.append(navigation)
-        keyboard.append([{"text": "🟦 بازگشت به منو", "callback_data": "home"}])
+        keyboard.append([{"text": "بازگشت به منو", "callback_data": "home", "style": "primary"}])
         await self.edit(chat_id, message_id, body, keyboard)
 
     async def show_group_detail(self, chat_id: int, message_id: int, group_id: int, user_id: int):
@@ -400,13 +421,13 @@ class MegaBot:
             )
         if not row or not await self.is_admin(group_id, user_id) or not await self.is_admin(group_id, self.bot_id):
             await self.edit(chat_id, message_id, "این گروه در دسترس نیست یا دسترسی مدیریت آن تأیید نشد.",
-                            [[{"text": "🟦 بازگشت به گروه‌های من", "callback_data": "my_groups:0"}]])
+                            [[{"text": "بازگشت به گروه‌های من", "callback_data": "my_groups:0", "style": "primary"}]])
             return
         await self.edit(
             chat_id, message_id,
             f"گروه: {row['title']}\nشناسه: {group_id}\n\nمگا بات و شما در این گروه مدیر هستید. 🌑",
-            [[{"text": "🟦 بازگشت به گروه‌های من", "callback_data": "my_groups:0"}],
-             [{"text": "🟦 بازگشت به منو", "callback_data": "home"}]],
+            [[{"text": "بازگشت به گروه‌های من", "callback_data": "my_groups:0", "style": "primary"}],
+             [{"text": "بازگشت به منو", "callback_data": "home", "style": "primary"}]],
         )
 
     def panel_greeting(self) -> str:
@@ -506,10 +527,10 @@ class MegaBot:
             """, chat_id, json.dumps(settings, ensure_ascii=False))
 
     def lock_menu(self, chat_id: int, settings: dict):
-        keyboard = [[{"text": "🟪 مدیا و محتوا", "callback_data": f"lockcat:media:{chat_id}"}],
-                    [{"text": "🟨 چت و فیلتر", "callback_data": f"lockcat:chat:{chat_id}"}],
-                    [{"text": "🟥 خیانت ادمین", "callback_data": f"lockcat:betrayal:{chat_id}"}],
-                    [{"text": "🟦 بازگشت به پنل", "callback_data": f"gback:{chat_id}"}]]
+        keyboard = [[{"text": "مدیا و محتوا", "callback_data": f"lockcat:media:{chat_id}", "style": "primary"}],
+                    [{"text": "چت و فیلتر", "callback_data": f"lockcat:chat:{chat_id}", "style": "primary"}],
+                    [{"text": "خیانت ادمین", "callback_data": f"lockcat:betrayal:{chat_id}", "style": "danger"}],
+                    [{"text": "بازگشت به پنل", "callback_data": f"gback:{chat_id}", "style": "primary"}]]
         return keyboard
 
     def media_lock_keyboard(self, chat_id: int, settings: dict):
@@ -517,10 +538,11 @@ class MegaBot:
         keyboard = []
         for key, label in self.LOCK_LABELS.items():
             enabled = bool(locks.get(key, False))
-            state = "🟩 روشن" if enabled else "🟥 خاموش"
+            state = "روشن" if enabled else "خاموش"
             keyboard.append([{"text": f"{state} | {label}",
-                              "callback_data": f"locktoggle:{key}:{chat_id}"}])
-        keyboard.append([{"text": "🟦 بازگشت", "callback_data": f"lockcat:root:{chat_id}"}])
+                              "callback_data": f"locktoggle:{key}:{chat_id}",
+                              "style": "success" if enabled else "danger"}])
+        keyboard.append([{"text": "بازگشت", "callback_data": f"lockcat:root:{chat_id}", "style": "primary"}])
         return keyboard
 
     async def show_lock_category(self, chat_id: int, message_id: int, group_id: int, category: str):
@@ -535,20 +557,23 @@ class MegaBot:
             keyboard = []
             for key, label in (("members", "قفل چت ممبرها"), ("all", "قفل چت همه")):
                 enabled = bool(settings.get("chat_locks", {}).get(key, False))
-                state = "🟩 روشن" if enabled else "🟥 خاموش"
+                state = "روشن" if enabled else "خاموش"
                 keyboard.append([{"text": f"{state} | {label}",
-                                  "callback_data": f"chatlock:{key}:{group_id}"}])
+                                  "callback_data": f"chatlock:{key}:{group_id}",
+                                  "style": "success" if enabled else "danger"}])
             keyboard += [
                 [{"text": "تنظیمات فیلترها", "callback_data": f"filters:{group_id}"}],
                 [{"text": "قفل زمان‌بندی‌شده", "callback_data": f"schedule:{group_id}"}],
-                [{"text": "🟦 بازگشت", "callback_data": f"lockcat:root:{group_id}"}],
+                [{"text": "بازگشت", "callback_data": f"lockcat:root:{group_id}", "style": "primary"}],
             ]
             text = "💬 چت و فیلتر\n\nوضعیت قفل‌ها را انتخاب کن:"
         elif category == "betrayal":
             enabled = bool(settings.get("admin_betrayal", False))
-            keyboard = [[{"text": "🟩 خاموش کردن" if enabled else "🟥 روشن کردن",
-                          "callback_data": f"betrayal:{group_id}"}],
-                        [{"text": "🟦 بازگشت", "callback_data": f"lockcat:root:{group_id}"}]]
+            keyboard = [[{"text": "خاموش کردن" if enabled else "روشن کردن",
+                          "callback_data": f"betrayal:{group_id}",
+                          "style": "danger" if enabled else "success"}],
+                        [{"text": "بازگشت", "callback_data": f"lockcat:root:{group_id}",
+                          "style": "primary"}]]
             text = ("🛡 خیانت ادمین\n\nاگر مدیری در ۳۰ دقیقه ۳ عضو یا بیشتر را مسدود کند، "
                     "ربات تلاش می‌کند دسترسی مدیریتی او را لغو و عضو آخر را آزاد کند."
                     if not enabled else "🛡 این قابلیت روشن است.")
@@ -664,8 +689,8 @@ class MegaBot:
                 {"text": "❌", "callback_data": f"filterdel:{row['id']}:{group_id}"}
             ])
         keyboard += [[{"text": "➕ افزودن عبارت فیلتر", "callback_data": f"filteradd:{group_id}"}],
-                     [{"text": "🟦 بازگشت", "callback_data": f"lockcat:chat:{group_id}"}]]
-        keyboard[-1][0]["text"] = "🟦 بازگشت"
+                     [{"text": " بازگشت", "callback_data": f"lockcat:chat:{group_id}"}]]
+        keyboard[-1][0]["text"] = " بازگشت"
         await self.edit(chat_id, message_id, "🧩 فیلترهای گروه\n\nبرای ویرایش یا حذف، روی عبارت موردنظر بزن:", keyboard)
 
     async def show_schedules(self, chat_id: int, message_id: int, group_id: int):
@@ -681,7 +706,7 @@ class MegaBot:
             keyboard.append([{"text": f"❌ {start} تا {end}", "callback_data": f"scheduledel:{row['id']}:{group_id}"}])
         keyboard += [
             [{"text": "➕ افزودن بازه زمانی", "callback_data": f"scheduleadd:{group_id}"}],
-            [{"text": "🟦 بازگشت", "callback_data": f"lockcat:chat:{group_id}"}]
+            [{"text": " بازگشت", "callback_data": f"lockcat:chat:{group_id}"}]
         ]
         description = "⏰ قفل زمان‌بندی‌شده\n\nدر بازه‌های ثبت‌شده، ارسال پیام برای ممبرها قفل می‌شود."
         if not rows:
@@ -813,7 +838,7 @@ class MegaBot:
                 }
                 await self.edit(int(chat_id), int(message_id),
                                 f"بخش «{section_names.get(section, 'پنل')}» برای این گروه در مرحله بعدی تکمیل می‌شه. 🌑",
-                                [[{"text": "🟦 بازگشت به پنل", "callback_data": f"gback:{group_id}"}],
+                                [[{"text": "بازگشت به پنل", "callback_data": f"gback:{group_id}", "style": "primary"}],
                                  [{"text": "بستن پنل ✖️", "callback_data": f"gclose:{group_id}", "style": "danger"}]])
             elif data.startswith("lockcat:"):
                 _, category, group_id = data.split(":", 2)
@@ -853,12 +878,12 @@ class MegaBot:
                 await self.save_group_settings(int(group_id), settings)
                 await self.edit(int(chat_id), int(message_id),
                     "متن جدید عبارت فیلتر را در گروه ارسال کن:",
-                    [[{"text": "🟦 بازگشت", "callback_data": f"filters:{group_id}"}]])
+                    [[{"text": " بازگشت", "callback_data": f"filters:{group_id}"}]])
             elif data.startswith("filteradd:"):
                 group_id = int(data.split(":", 1)[1])
                 await self.edit(int(chat_id), int(message_id),
                     "عبارت موردنظر را در گروه به‌صورت پیام بعدی بفرست تا به فیلترها اضافه شود.",
-                    [[{"text": "🟦 بازگشت", "callback_data": f"filters:{group_id}"}]])
+                    [[{"text": " بازگشت", "callback_data": f"filters:{group_id}"}]])
                 if self.db:
                     async with self.db.acquire() as conn:
                         await conn.execute("""
@@ -875,7 +900,7 @@ class MegaBot:
                 await self.save_group_settings(group_id, settings)
                 await self.edit(int(chat_id), int(message_id),
                     "بازه را به این شکل در گروه بفرست:\n22:00 تا 07:00\n\nدر این ساعت‌ها پیام ممبرها قفل می‌شود.",
-                    [[{"text": "🟦 بازگشت", "callback_data": f"schedule:{group_id}"}]])
+                    [[{"text": " بازگشت", "callback_data": f"schedule:{group_id}"}]])
             elif data.startswith("scheduledel:"):
                 _, schedule_id, group_id = data.split(":", 2)
                 async with self.db.acquire() as conn:
