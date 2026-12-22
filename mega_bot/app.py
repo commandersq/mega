@@ -167,11 +167,20 @@ class MegaBot:
         try:
             if method == "getChatMember":
                 wanted_id = int(data["user_id"])
-                member = await self.client.get_chat_member(data["chat_id"], wanted_id)
-                user = _value(member, "user")
+                # Bale may reject getChatMember with permission_denied even when
+                # the bot can read the chat's administrator list. Use that list
+                # for role checks instead of requiring member-ban permissions.
+                administrators = await self.client.get_chat_administrators(data["chat_id"])
+                for member in administrators or []:
+                    user = _value(member, "user")
+                    if int(_value(user, "id", default=0) or 0) == wanted_id:
+                        return {"ok": True, "result": {
+                            "status": _value(member, "status", default="administrator"),
+                            "user": _user_data(user),
+                        }}
                 return {"ok": True, "result": {
-                    "status": _value(member, "status", default="member"),
-                    "user": _user_data(user),
+                    "status": "member",
+                    "user": {"id": wanted_id},
                 }}
             if method == "getMe":
                 user = self.client.me or await self.client.get_me()
