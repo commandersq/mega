@@ -92,6 +92,7 @@ def _message_data(message):
         "forward_from": forwarded_from,
         "forward_from_chat": forwarded_chat,
         "new_chat_members": [_user_data(user) for user in new_members],
+        "left_chat_member": _user_data(_value(message, "left_chat_member")),
     }
 
 
@@ -219,13 +220,31 @@ class MegaBot:
             self.bot_id = int(_value(self.client.me, "id") or 0)
             log.info("MEGA BOT started through PyroBale as id %s", self.bot_id)
 
-        @self.client.on_update()
-        async def on_update(update):
+        @self.client.on_message()
+        async def on_message(message):
             try:
-                raw_update = _value(update, "json", default={}) or {}
-                await self.handle_update(raw_update)
+                await self.handle_update({"message": _message_data(message)})
             except Exception:
-                log.exception("Update handling failed")
+                log.exception("Message handling failed")
+
+        @self.client.on_edited_message()
+        async def on_edited_message(message):
+            try:
+                await self.handle_update({"edited_message": _message_data(message)})
+            except Exception:
+                log.exception("Edited-message handling failed")
+
+        @self.client.on_callback_query()
+        async def on_callback_query(callback):
+            try:
+                await self.handle_update({"callback_query": {
+                    "id": _value(callback, "id"),
+                    "data": _value(callback, "data", default=""),
+                    "from": _user_data(_value(callback, "from_user", "user")),
+                    "message": _message_data(_value(callback, "message")),
+                }})
+            except Exception:
+                log.exception("Callback handling failed")
 
 
     async def init_db(self):
@@ -683,16 +702,12 @@ class MegaBot:
         user_id = int(sender.get("id") or 0)
         if not user_id:
             return False
-        member = await self.api("getChatMember", chat_id=chat_id, user_id=user_id)
-        if not member.get("ok"):
-            log.warning("Cannot verify member permissions in group %s; moderation skipped", chat_id)
-            return False
-        status = (member.get("result") or {}).get("status")
+
         settings = await self.get_group_settings(chat_id)
         locks = settings.get("locks", {})
         chat_locks = settings.get("chat_locks", {})
-        is_admin = status in ("creator", "administrator", "owner")
         scheduled_lock = False
+        intervals = []
         if self.db:
             now = datetime.now(TEHRAN).time().replace(tzinfo=None)
             async with self.db.acquire() as conn:
@@ -706,36 +721,68 @@ class MegaBot:
                     scheduled_lock = scheduled_lock or (start <= now < end)
                 else:
                     scheduled_lock = scheduled_lock or (now >= start or now < end)
-        if chat_locks.get("all") or ((chat_locks.get("members") or scheduled_lock) and not is_admin):
+
+        text = (message.get("text") or message.get("caption") or "").strip()
+        filters = []
+        if text and self.db:
+            async with self.db.acquire() as conn:
+                filters = await conn.fetch(
+                    "SELECT phrase FROM mega_group_filters WHERE chat_id=$1", chat_id
+                )
+
+        has_content_lock = any(bool(value) for value in locks.values())
+        has_member_lock = bool(chat_locks.get("members") or scheduled_lock)
+        has_any_filter = bool(filters)
+        needs_admin_check = (
+            not chat_locks.get("all")
+            and (has_content_lock or has_member_lock or has_any_filter)
+        )
+        if not chat_locks.get("all") and not needs_admin_check:
+            return False
+
+        is_admin = False
+        if needs_admin_check:
+            member = await self.api("getChatMember", chat_id=chat_id, user_id=user_id)
+            if not member.get("ok"):
+                log.debug("Cannot verify member permissions in group %s; moderation skipped", chat_id)
+                return False
+            status = (member.get("result") or {}).get("status")
+            is_admin = status in ("creator", "administrator", "owner")
+
+        if chat_locks.get("all") or (has_member_lock and not is_admin):
             reason = "قفل زمان‌بندی‌شدهٔ چت فعال است" if scheduled_lock else "ارسال پیام در این زمان مجاز نیست"
             await self.warn_and_delete(chat_id, message, reason)
             return True
         if is_admin:
             return False
+
         reason = None
-        if message.get("photo") and locks.get("photo"): reason = "ارسال عکس قفل است"
-        elif message.get("video") and locks.get("video"): reason = "ارسال ویدیو قفل است"
-        elif message.get("voice") and locks.get("voice"): reason = "ارسال ویس قفل است"
-        elif message.get("audio") and locks.get("audio"): reason = "ارسال صوت قفل است"
+        if message.get("photo") and locks.get("photo"):
+            reason = "ارسال عکس قفل است"
+        elif message.get("video") and locks.get("video"):
+            reason = "ارسال ویدیو قفل است"
+        elif message.get("voice") and locks.get("voice"):
+            reason = "ارسال ویس قفل است"
+        elif message.get("audio") and locks.get("audio"):
+            reason = "ارسال صوت قفل است"
         elif (message.get("animation") or message.get("document") and
               (message.get("document") or {}).get("mime_type") == "image/gif") and locks.get("animation"):
             reason = "ارسال گیف قفل است"
         elif message.get("forward_from") or message.get("forward_from_chat") or message.get("forward_origin"):
-            if locks.get("forward"): reason = "ارسال پیام فورواردی قفل است"
-        text = (message.get("text") or message.get("caption") or "").strip()
+            if locks.get("forward"):
+                reason = "ارسال پیام فورواردی قفل است"
         if not reason and text and locks.get("english") and any("a" <= ch.lower() <= "z" for ch in text):
             reason = "ارسال متن انگلیسی قفل است"
-        if not reason and text and locks.get("link") and re.search(r"(https?://|www\.|t\.me/|ble\.ir/|@[A-Za-z0-9_]{3,})", text, re.I):
+        if not reason and text and locks.get("link") and re.search(r"(https?://|www\\.|t\\.me/|ble\\.ir/|@[A-Za-z0-9_]{3,})", text, re.I):
             reason = "ارسال لینک و آیدی قفل است"
         if not reason and text and locks.get("profanity"):
             bad_terms = settings.get("profanity_terms") or ["احمق", "بی‌شعور", "عوضی", "حرومزاده", "بی ادب"]
             if any(term and term.casefold() in text.casefold() for term in bad_terms):
                 reason = "استفاده از واژه نامناسب مجاز نیست"
-        if not reason and text and self.db:
-            async with self.db.acquire() as conn:
-                filters = await conn.fetch("SELECT phrase FROM mega_group_filters WHERE chat_id=$1", chat_id)
-            if any(row["phrase"].casefold() in text.casefold() for row in filters):
-                reason = "این عبارت در فهرست فیلترهای گروه قرار دارد"
+        if not reason and text and any(
+            row["phrase"].casefold() in text.casefold() for row in filters
+        ):
+            reason = "این عبارت در فهرست فیلترهای گروه قرار دارد"
         if reason:
             await self.warn_and_delete(chat_id, message, reason)
             return True
@@ -1021,6 +1068,17 @@ class MegaBot:
 
             text = (message.get("text") or "").strip()
             sender_id = int((message.get("from") or {}).get("id", 0))
+            left_member = message.get("left_chat_member") or {}
+            actor = message.get("from") or {}
+            if left_member.get("id") and actor.get("id") and int(left_member["id"]) != int(actor["id"]):
+                await self.check_admin_betrayal({
+                    "chat_member": {
+                        "chat": chat,
+                        "from": actor,
+                        "old_chat_member": {"status": "member", "user": left_member},
+                        "new_chat_member": {"status": "kicked", "user": left_member},
+                    }
+                })
             if await self.moderate_group_message(int(chat_id), message):
                 return
             normalized_text = " ".join(text.replace("\u200c", " ").split())
