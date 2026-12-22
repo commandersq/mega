@@ -14,16 +14,6 @@ from pyrobale.client import Client as BaleClient
 from pyrobale.objects import InlineKeyboardMarkup
 
 
-class StyledInlineKeyboardButton(InlineKeyboardButton):
-    """Inline button that serializes Bale's native style field."""
-    __slots__ = ("style",)
-
-    def __init__(self, text: str, *, callback_data=None, url=None, style="primary"):
-        super().__init__(text=text, callback_data=callback_data, url=url)
-        self._unlock()
-        self.style = style
-        self._lock()
-
 log = logging.getLogger("mega_bot")
 TEHRAN = ZoneInfo("Asia/Tehran")
 GROUPS_PER_PAGE = 6
@@ -31,7 +21,10 @@ GROUPS_PER_PAGE = 6
 
 def _value(obj: Any, *names: str, default=None):
     for name in names:
-        value = getattr(obj, name, None)
+        if isinstance(obj, dict):
+            value = obj.get(name)
+        else:
+            value = getattr(obj, name, None)
         if value is not None:
             return value
     return default
