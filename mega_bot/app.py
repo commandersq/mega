@@ -161,10 +161,19 @@ class MegaBot:
     async def api(self, method: str, **data):
         try:
             if method == "getChatMember":
-                # Use the administrators list: get_chat_member has a documented
-                # restriction when the bot lacks ban-member permission.
-                admins = await self.client.get_chat_administrators(data["chat_id"])
                 wanted_id = int(data["user_id"])
+                if wanted_id == int(self.bot_id or 0):
+                    # Query the bot's own membership directly.
+                    member = await self.client.get_chat_member(data["chat_id"], wanted_id)
+                    if member:
+                        return {"ok": True, "result": {
+                            "status": _value(member, "status"),
+                            "user": _user_data(_value(member, "user")),
+                        }}
+                    return {"ok": True, "result": {"status": "left", "user": None}}
+
+                # For other users, inspect the chat's administrator list.
+                admins = await self.client.get_chat_administrators(data["chat_id"])
                 for member in admins or []:
                     user = _value(member, "user")
                     if user and int(_value(user, "id", default=0) or 0) == wanted_id:
