@@ -212,6 +212,9 @@ class MegaBot:
     def _register_events(self):
         @self.client.on_ready()
         async def on_ready():
+            await self.client.make_post(
+                self.client.requests_base + "/deleteWebhook", data={}
+            )
             await self.init_db()
             self.bot_id = int(_value(self.client.me, "id") or 0)
             log.info("MEGA BOT started through PyroBale as id %s", self.bot_id)
