@@ -162,17 +162,8 @@ class MegaBot:
         try:
             if method == "getChatMember":
                 wanted_id = int(data["user_id"])
-                if wanted_id == int(self.bot_id or 0):
-                    # Query the bot's own membership directly.
-                    member = await self.client.get_chat_member(data["chat_id"], wanted_id)
-                    if member:
-                        return {"ok": True, "result": {
-                            "status": _value(member, "status"),
-                            "user": _user_data(_value(member, "user")),
-                        }}
-                    return {"ok": True, "result": {"status": "left", "user": None}}
-
-                # For other users, inspect the chat's administrator list.
+                # First inspect the administrators list; this avoids the SDK's
+                # documented get_chat_member permission limitation for other users.
                 admins = await self.client.get_chat_administrators(data["chat_id"])
                 for member in admins or []:
                     user = _value(member, "user")
@@ -181,6 +172,18 @@ class MegaBot:
                             "status": _value(member, "status"),
                             "user": _user_data(user),
                         }}
+
+                # Some APIs omit bots from the administrators list, so verify
+                # the bot itself directly as a fallback.
+                if wanted_id == int(self.bot_id or 0):
+                    member = await self.client.get_chat_member(data["chat_id"], wanted_id)
+                    if member:
+                        return {"ok": True, "result": {
+                            "status": _value(member, "status"),
+                            "user": _user_data(_value(member, "user")),
+                        }}
+                    return {"ok": True, "result": {"status": "left", "user": None}}
+
                 return {"ok": True, "result": {"status": "member", "user": None}}
             if method == "getMe":
                 user = await self.client.get_me()
