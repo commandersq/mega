@@ -864,7 +864,7 @@ class MegaBot:
                                            user_id=int(user_id))
                     actor_status = (actor.get("result") or {}).get("status")
                     if actor_status not in ("creator", "administrator", "owner"):
-                        await self.answer_callback(callback["id"], "فقط مدیران گروه اجازه تغییر تنظیمات را دارند.")
+                        await self.send(int(user_id), "فقط مدیران گروه اجازه تغییر تنظیمات را دارند.")
                         return
                 except (ValueError, TypeError):
                     return
