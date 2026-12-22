@@ -251,6 +251,24 @@ class MegaBot:
             return
         if chat.get("type") in ("group", "supergroup"):
             await self.remember_group(chat)
+
+            # Bale reports a newly added bot through the message service field
+            # "new_chat_members". Check the actual bot ID before welcoming.
+            new_members = message.get("new_chat_members") or []
+            if self.bot_id and any(
+                int(member.get("id", 0)) == self.bot_id for member in new_members
+            ):
+                welcome = (
+                    "سلام به همه اعضای گروه! 👋❤️\\n\\n"
+                    "خیلی خوشحالم که به جمع گرم شما دعوت شدم و قراره از این به بعد کنارتون باشم! 🌙✨️\\n\\n"
+                    "من مگا بات هستم؛ برای مدیریت بهتر گروه و فراهم‌کردن امکانات مختلف، در کنار شما قرار گرفتم.\\n\\n"
+                    "برای اینکه بتونید از تمام قابلیت‌ها و امکانات من استفاده کنید، لطفاً از بخش تنظیمات اعضای گروه، من رو به‌عنوان مدیر (ادمین) انتخاب کنید و دسترسی‌های لازم رو بهم بدید. ⚙️\\n\\n"
+                    "بعد از مدیر شدن، کافیه عبارت «پنل» رو داخل گروه ارسال کنید تا راهنمای شروع و پنل مدیریت براتون نمایش داده بشه.\\n\\n"
+                    "امیدوارم حضورم براتون مفید باشه و تجربه خوبی در کنار هم داشته باشیم! ❤️\\n\\n"
+                    "با آرزوی روزهای خوب برای همگی؛ مگا بات 🌑"
+                )
+                await self.send(int(chat_id), welcome)
+
             text = (message.get("text") or "").strip()
             if text == "پنل":
                 await self.send(chat_id, "برای استفاده از پنل، در گفت‌وگوی خصوصی ربات /start رو بزن.")
