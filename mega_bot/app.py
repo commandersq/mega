@@ -110,6 +110,16 @@ class MegaBot:
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )
             """)
+            await conn.execute("""
+                CREATE TABLE IF NOT EXISTS mega_group_schedules (
+                    id BIGSERIAL PRIMARY KEY,
+                    chat_id BIGINT NOT NULL,
+                    start_time TIME NOT NULL,
+                    end_time TIME NOT NULL,
+                    created_by BIGINT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
 
     async def remember_group(self, chat: dict):
         if not self.db or not chat.get("id"):
@@ -411,8 +421,23 @@ class MegaBot:
         locks = settings.get("locks", {})
         chat_locks = settings.get("chat_locks", {})
         is_admin = status in ("creator", "administrator", "owner")
-        if chat_locks.get("all") or (chat_locks.get("members") and not is_admin):
-            await self.warn_and_delete(chat_id, message, "ارسال پیام در این زمان مجاز نیست")
+        scheduled_lock = False
+        if self.db:
+            now = datetime.now(TEHRAN).time().replace(tzinfo=None)
+            async with self.db.acquire() as conn:
+                intervals = await conn.fetch(
+                    "SELECT start_time, end_time FROM mega_group_schedules WHERE chat_id=$1",
+                    chat_id
+                )
+            for interval in intervals:
+                start, end = interval["start_time"], interval["end_time"]
+                if start <= end:
+                    scheduled_lock = scheduled_lock or (start <= now < end)
+                else:
+                    scheduled_lock = scheduled_lock or (now >= start or now < end)
+        if chat_locks.get("all") or ((chat_locks.get("members") or scheduled_lock) and not is_admin):
+            reason = "قفل زمان‌بندی‌شدهٔ چت فعال است" if scheduled_lock else "ارسال پیام در این زمان مجاز نیست"
+            await self.warn_and_delete(chat_id, message, reason)
             return True
         if is_admin:
             return False
@@ -448,16 +473,37 @@ class MegaBot:
     async def show_filters(self, chat_id: int, message_id: int, group_id: int):
         async with self.db.acquire() as conn:
             rows = await conn.fetch("SELECT id, phrase FROM mega_group_filters WHERE chat_id=$1 ORDER BY id", group_id)
-        keyboard = [[{"text": f"❌ {r['phrase'][:45]}", "callback_data": f"filterdel:{r['id']}:{group_id}"}] for r in rows]
+        keyboard = []
+        for row in rows:
+            keyboard.append([
+                {"text": f"✏️ {row['phrase'][:35]}", "callback_data": f"filteredit:{row['id']}:{group_id}"},
+                {"text": "❌", "callback_data": f"filterdel:{row['id']}:{group_id}"}
+            ])
         keyboard += [[{"text": "➕ افزودن عبارت فیلتر", "callback_data": f"filteradd:{group_id}"}],
                      [{"text": "بازگشت", "callback_data": f"lockcat:chat:{group_id}"}]]
-        await self.edit(chat_id, message_id, "🧩 فیلترهای گروه\n\nبرای حذف هر عبارت روی آن بزن:", keyboard)
+        await self.edit(chat_id, message_id, "🧩 فیلترهای گروه\n\nبرای ویرایش یا حذف، روی عبارت موردنظر بزن:", keyboard)
 
     async def show_schedules(self, chat_id: int, message_id: int, group_id: int):
-        await self.edit(chat_id, message_id,
-            "⏰ قفل زمان‌بندی‌شده\n\nبرای افزودن، بازه را به شکل 22:00 تا 07:00 ارسال کن.\n"
-            "در حال حاضر فهرست زمان‌بندی‌ها در نسخه بعدی همین بخش تکمیل می‌شود.",
-            [[{"text": "بازگشت", "callback_data": f"lockcat:chat:{group_id}"}]])
+        async with self.db.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT id, start_time, end_time FROM mega_group_schedules WHERE chat_id=$1 ORDER BY id",
+                group_id
+            )
+        keyboard = []
+        for row in rows:
+            start = row["start_time"].strftime("%H:%M")
+            end = row["end_time"].strftime("%H:%M")
+            keyboard.append([{"text": f"❌ {start} تا {end}", "callback_data": f"scheduledel:{row['id']}:{group_id}"}])
+        keyboard += [
+            [{"text": "➕ افزودن بازه زمانی", "callback_data": f"scheduleadd:{group_id}"}],
+            [{"text": "بازگشت", "callback_data": f"lockcat:chat:{group_id}"}]
+        ]
+        description = "⏰ قفل زمان‌بندی‌شده\n\nدر بازه‌های ثبت‌شده، ارسال پیام برای ممبرها قفل می‌شود."
+        if not rows:
+            description += "\nهنوز بازه‌ای ثبت نشده است."
+        else:
+            description += "\nبرای حذف هر بازه روی آن بزن."
+        await self.edit(chat_id, message_id, description, keyboard)
 
     async def check_admin_betrayal(self, update: dict):
         event = update.get("chat_member") or {}
@@ -483,7 +529,11 @@ class MegaBot:
                 SELECT COUNT(*) FROM mega_admin_bans
                 WHERE chat_id=$1 AND admin_id=$2 AND created_at > NOW() - INTERVAL '30 minutes'
             """, group_id, admin_id)
-        if count >= 3:
+        if count == 3:
+            actor_status = await self.api("getChatMember", chat_id=group_id, user_id=admin_id)
+            current_status = (actor_status.get("result") or {}).get("status")
+            if current_status != "administrator":
+                return
             demote = await self.api("promoteChatMember", chat_id=group_id, user_id=admin_id,
                                     can_change_info=False, can_delete_messages=False,
                                     can_invite_users=False, can_restrict_members=False,
@@ -536,7 +586,8 @@ class MegaBot:
             if not chat_id or not message_id or not user_id:
                 return
             if data.startswith(("lockcat:", "locktoggle:", "chatlock:", "betrayal:",
-                                "filters:", "filterdel:", "filteradd:", "schedule:")):
+                                "filters:", "filterdel:", "filteradd:", "filteredit:",
+                                "schedule:", "scheduleadd:", "scheduledel:")):
                 parts = data.split(":")
                 try:
                     guarded_group_id = int(parts[-1])
@@ -610,6 +661,14 @@ class MegaBot:
                     await conn.execute("DELETE FROM mega_group_filters WHERE id=$1 AND chat_id=$2",
                                        int(filter_id), int(group_id))
                 await self.show_filters(int(chat_id), int(message_id), int(group_id))
+            elif data.startswith("filteredit:"):
+                _, filter_id, group_id = data.split(":", 2)
+                settings = await self.get_group_settings(int(group_id))
+                settings["awaiting_filter_edit"] = {"user_id": int(user_id), "filter_id": int(filter_id)}
+                await self.save_group_settings(int(group_id), settings)
+                await self.edit(int(chat_id), int(message_id),
+                    "متن جدید عبارت فیلتر را در گروه ارسال کن:",
+                    [[{"text": "بازگشت", "callback_data": f"filters:{group_id}"}]])
             elif data.startswith("filteradd:"):
                 group_id = int(data.split(":", 1)[1])
                 await self.edit(int(chat_id), int(message_id),
@@ -624,6 +683,20 @@ class MegaBot:
                         """, int(group_id), json.dumps({"awaiting_filter": int(user_id)}))
             elif data.startswith("schedule:"):
                 await self.show_schedules(int(chat_id), int(message_id), int(data.split(":", 1)[1]))
+            elif data.startswith("scheduleadd:"):
+                group_id = int(data.split(":", 1)[1])
+                settings = await self.get_group_settings(group_id)
+                settings["awaiting_schedule"] = int(user_id)
+                await self.save_group_settings(group_id, settings)
+                await self.edit(int(chat_id), int(message_id),
+                    "بازه را به این شکل در گروه بفرست:\n22:00 تا 07:00\n\nدر این ساعت‌ها پیام ممبرها قفل می‌شود.",
+                    [[{"text": "بازگشت", "callback_data": f"schedule:{group_id}"}]])
+            elif data.startswith("scheduledel:"):
+                _, schedule_id, group_id = data.split(":", 2)
+                async with self.db.acquire() as conn:
+                    await conn.execute("DELETE FROM mega_group_schedules WHERE id=$1 AND chat_id=$2",
+                                       int(schedule_id), int(group_id))
+                await self.show_schedules(int(chat_id), int(message_id), int(group_id))
             elif data.startswith("gback:"):
                 group_id = int(data.split(":", 1)[1])
                 await self.show_group_panel(int(chat_id), group_id, int(user_id), int(message_id))
@@ -685,6 +758,36 @@ class MegaBot:
                 settings.pop("awaiting_filter", None)
                 await self.save_group_settings(int(chat_id), settings)
                 await self.send(int(chat_id), "✅ عبارت به فهرست فیلترهای گروه اضافه شد.")
+                return
+            edit_request = settings.get("awaiting_filter_edit") or {}
+            if edit_request.get("user_id") == sender_id and text:
+                async with self.db.acquire() as conn:
+                    await conn.execute(
+                        "UPDATE mega_group_filters SET phrase=$1 WHERE id=$2 AND chat_id=$3",
+                        text[:100], int(edit_request["filter_id"]), int(chat_id)
+                    )
+                settings.pop("awaiting_filter_edit", None)
+                await self.save_group_settings(int(chat_id), settings)
+                await self.send(int(chat_id), "✅ عبارت فیلتر ویرایش شد.")
+                return
+            if settings.get("awaiting_schedule") == sender_id and text:
+                normalized = text.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+                match = re.search(r"(\\d{1,2}):(\\d{2})\\s*(?:تا|[-–])\\s*(\\d{1,2}):(\\d{2})", normalized)
+                if not match:
+                    await self.send(int(chat_id), "فرمت زمان درست نیست. نمونه: 22:00 تا 07:00")
+                    return
+                sh, sm, eh, em = map(int, match.groups())
+                if sh > 23 or eh > 23 or sm > 59 or em > 59 or (sh == eh and sm == em):
+                    await self.send(int(chat_id), "ساعت واردشده معتبر نیست یا شروع و پایان یکسان است.")
+                    return
+                async with self.db.acquire() as conn:
+                    await conn.execute(
+                        "INSERT INTO mega_group_schedules(chat_id,start_time,end_time,created_by) VALUES($1,$2::time,$3::time,$4)",
+                        int(chat_id), f"{sh:02d}:{sm:02d}", f"{eh:02d}:{em:02d}", sender_id
+                    )
+                settings.pop("awaiting_schedule", None)
+                await self.save_group_settings(int(chat_id), settings)
+                await self.send(int(chat_id), f"✅ قفل زمان‌بندی ثبت شد: {sh:02d}:{sm:02d} تا {eh:02d}:{em:02d}")
                 return
             if await self.moderate_group_message(int(chat_id), message):
                 return
