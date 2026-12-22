@@ -17,13 +17,11 @@ class StyledInlineKeyboardButton(InlineKeyboardButton):
     """Inline button that serializes Bale's native style field."""
     __slots__ = ("style",)
 
-    def _lock(self):
-        return
-
     def __init__(self, text: str, *, callback_data=None, url=None, style="primary"):
         super().__init__(text=text, callback_data=callback_data, url=url)
+        self._unlock()
         self.style = style
-        self._locked = True
+        self._lock()
 
 log = logging.getLogger("mega_bot")
 TEHRAN = ZoneInfo("Asia/Tehran")
