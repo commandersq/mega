@@ -973,9 +973,6 @@ class MegaBot:
             await self.start_private(int(chat_id))
 
     def run(self):
-        try:
-            self.client.run()
-        finally:
-            if self.db:
-                import asyncio
-                asyncio.run(self.db.close())
+        # The SDK owns the event loop; the async database pool is created and
+        # used inside that same loop and is released when the process exits.
+        self.client.run()
