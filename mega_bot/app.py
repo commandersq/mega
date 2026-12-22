@@ -225,6 +225,23 @@ class MegaBot:
                 log.exception("Callback handling failed")
 
         @self.client.event
+        async def on_member_chat_leave(message, chat, user):
+            try:
+                actor = _user_data(_value(message, "from_user", "author"))
+                target = _user_data(user)
+                if actor and target and actor.get("id") != target.get("id"):
+                    await self.check_admin_betrayal({
+                        "chat_member": {
+                            "chat": _chat_data(chat),
+                            "from": actor,
+                            "old_chat_member": {"status": "member", "user": target},
+                            "new_chat_member": {"status": "kicked", "user": target},
+                        }
+                    })
+            except Exception:
+                log.exception("Member-leave event handling failed")
+
+        @self.client.event
         async def on_update(update):
             for field in ("chat_member", "my_chat_member"):
                 event = _value(update, field)
