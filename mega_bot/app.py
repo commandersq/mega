@@ -5,6 +5,7 @@ import asyncio
 import logging
 import re
 import json
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from typing import Any
@@ -154,6 +155,7 @@ class MegaBot:
         self.poll_timeout = poll_timeout
         self.db: asyncpg.Pool | None = None
         self.bot_id: int | None = None
+        self._member_status_cache: dict[tuple[int, int], tuple[float, str | None]] = {}
         self.client = BaleClient(token=token)
         self._register_events()
 
@@ -340,12 +342,29 @@ class MegaBot:
                 SET title=EXCLUDED.title, updated_at=NOW()
             """, int(chat["id"]), chat.get("title") or "گروه بدون نام")
 
-    async def is_admin(self, chat_id: int, user_id: int) -> bool:
+    async def get_member_status(self, chat_id: int, user_id: int) -> str | None:
         if not chat_id or not user_id:
-            return False
+            return None
+        key = (int(chat_id), int(user_id))
+        now = time.monotonic()
+        cached = self._member_status_cache.get(key)
+        if cached and now - cached[0] < 8:
+            return cached[1]
         result = await self.api("getChatMember", chat_id=chat_id, user_id=user_id)
         member = result.get("result") or {}
-        return member.get("status") in ("creator", "administrator", "owner")
+        status = member.get("status") if result.get("ok") else None
+        self._member_status_cache[key] = (now, status)
+        if len(self._member_status_cache) > 2000:
+            cutoff = now - 8
+            self._member_status_cache = {
+                cache_key: value for cache_key, value in self._member_status_cache.items()
+                if value[0] >= cutoff
+            }
+        return status
+
+    async def is_admin(self, chat_id: int, user_id: int) -> bool:
+        status = await self.get_member_status(chat_id, user_id)
+        return status in ("creator", "administrator", "owner")
 
     def home_keyboard(self):
         return [
@@ -459,8 +478,7 @@ class MegaBot:
 
     async def show_group_panel(self, target_chat_id: int, group_id: int, user_id: int,
                                message_id: int | None = None):
-        member = await self.api("getChatMember", chat_id=group_id, user_id=user_id)
-        status = (member.get("result") or {}).get("status")
+        status = await self.get_member_status(group_id, user_id)
         if status not in ("creator", "administrator", "owner"):
             text = "⛔ فقط مدیران و مالک گروه می‌تونن پنل رو باز کنن."
             if message_id:
@@ -482,8 +500,7 @@ class MegaBot:
 
     async def show_panel_location_choice(self, chat_id: int, message_id: int,
                                          group_id: int, user_id: int):
-        member = await self.api("getChatMember", chat_id=group_id, user_id=user_id)
-        status = (member.get("result") or {}).get("status")
+        status = await self.get_member_status(group_id, user_id)
         if status not in ("creator", "administrator", "owner"):
             await self.edit(chat_id, message_id,
                             "⛔ فقط مدیران و مالک گروه می‌تونن پنل رو باز کنن.", [])
@@ -506,7 +523,8 @@ class MegaBot:
 
     LOCK_LABELS = {
         "photo": "عکس", "video": "ویدیو", "voice": "ویس", "audio": "صوت",
-        "animation": "گیف", "profanity": "فحش", "english": "انگلیسی",
+        "animation": "گیف", "sticker": "استیکر", "document": "فایل",
+        "profanity": "فحش", "english": "انگلیسی",
         "forward": "فوروارد", "link": "لینک و آیدی",
     }
 
@@ -789,6 +807,10 @@ class MegaBot:
         elif (message.get("animation") or message.get("document") and
               (message.get("document") or {}).get("mime_type") == "image/gif") and locks.get("animation"):
             reason = "ارسال گیف قفل است"
+        elif message.get("sticker") and locks.get("sticker"):
+            reason = "ارسال استیکر قفل است"
+        elif message.get("document") and locks.get("document"):
+            reason = "ارسال فایل قفل است"
         elif message.get("forward_from") or message.get("forward_from_chat") or message.get("forward_origin"):
             if locks.get("forward"):
                 reason = "ارسال پیام فورواردی قفل است"
@@ -1022,9 +1044,7 @@ class MegaBot:
                 parts = data.split(":")
                 try:
                     guarded_group_id = int(parts[-1])
-                    actor = await self.api("getChatMember", chat_id=guarded_group_id,
-                                           user_id=int(user_id))
-                    actor_status = (actor.get("result") or {}).get("status")
+                    actor_status = await self.get_member_status(guarded_group_id, int(user_id))
                     if actor_status not in ("creator", "administrator", "owner"):
                         await self.send(int(user_id), "فقط مدیران گروه اجازه تغییر تنظیمات را دارند.")
                         return
