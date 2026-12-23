@@ -88,6 +88,8 @@ def _wrap_line(draw: ImageDraw.ImageDraw, text: str, font, max_width: int) -> li
 
 def _make_overlay(text: str, width: int, height: int, font_path: str | None) -> Image.Image:
     text = " ".join((text or "").split())[:500]
+    if not font_path:
+        raise ValueError("فونت فارسی در دسترس نیست؛ کمی بعد دوباره امتحان کن.")
     overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     margin_x = max(8, int(width * 0.045))
@@ -99,7 +101,7 @@ def _make_overlay(text: str, width: int, height: int, font_path: str | None) -> 
 
     for size in range(start_size, 7, -1):
         try:
-            font = ImageFont.truetype(font_path, size) if font_path else ImageFont.load_default()
+            font = ImageFont.truetype(font_path, size)
         except Exception:
             font = ImageFont.load_default()
         stroke = max(1, size // 13)
@@ -118,7 +120,7 @@ def _make_overlay(text: str, width: int, height: int, font_path: str | None) -> 
             break
 
     if selected is None:
-        font = ImageFont.truetype(font_path, 8) if font_path else ImageFont.load_default()
+        font = ImageFont.truetype(font_path, 8)
         stroke = 1
         original_text = text
         shaped = _shape_text(text)
