@@ -12,6 +12,14 @@ from typing import Any
 import asyncpg
 from pyrobale.client import Client as BaleClient
 from pyrobale.objects import InlineKeyboardMarkup
+from pyrobale.objects.inputfile import InputFile
+
+from .gif_text import (
+    download_media,
+    get_font_path,
+    make_animation_with_text,
+    make_photo_with_text,
+)
 
 
 log = logging.getLogger("mega_bot")
@@ -59,10 +67,14 @@ def _file_data(file_obj):
     return {
         "file_id": _value(file_obj, "file_id"),
         "mime_type": _value(file_obj, "mime_type"),
+        "file_name": _value(file_obj, "file_name"),
+        "file_size": _value(file_obj, "file_size"),
+        "width": _value(file_obj, "width"),
+        "height": _value(file_obj, "height"),
     }
 
 
-def _message_data(message):
+def _message_data(message, include_reply: bool = True):
     if not message:
         return None
     forwarded_from = _user_data(_value(message, "forward_from"))
@@ -74,9 +86,11 @@ def _message_data(message):
     audio = _file_data(_value(message, "audio"))
     animation = _file_data(_value(message, "animation"))
     photos = _value(message, "photos", "photo", default=[]) or []
+    photos = [_file_data(photo) for photo in photos]
     new_members = _value(message, "new_chat_members", default=[]) or []
     if hasattr(new_members, "new_chat_members"):
         new_members = new_members.new_chat_members or []
+    replied = _value(message, "reply_to_message") if include_reply else None
     return {
         "message_id": _value(message, "message_id", "id"),
         "from": sender,
@@ -86,9 +100,10 @@ def _message_data(message):
         "photo": photos or None,
         "video": video,
         "audio": audio,
-        "voice": _value(message, "voice"),
+        "voice": _file_data(_value(message, "voice")),
         "animation": animation,
         "document": document,
+        "reply_to_message": _message_data(replied, include_reply=False) if replied else None,
         "forward_from": forwarded_from,
         "forward_from_chat": forwarded_chat,
         "new_chat_members": [_user_data(user) for user in new_members],
@@ -871,6 +886,95 @@ class MegaBot:
             if not demote.get("ok"):
                 log.warning("Admin demotion failed for %s in %s: %s", admin_id, group_id, demote)
 
+    async def handle_gif_text(self, chat_id: int, command_message_id: int,
+                             replied: dict, overlay_text: str):
+        media_type = None
+        media = None
+        filename = "media.bin"
+
+        photos = replied.get("photo") or []
+        if photos:
+            media_type = "photo"
+            media = photos[-1]
+            filename = "photo.jpg"
+        elif replied.get("video"):
+            media_type = "video"
+            media = replied["video"]
+            filename = media.get("file_name") or "video.mp4"
+        elif replied.get("animation"):
+            media_type = "animation"
+            media = replied["animation"]
+            filename = media.get("file_name") or (
+                "animation.gif" if "gif" in (media.get("mime_type") or "").lower()
+                else "animation.mp4"
+            )
+        elif replied.get("document"):
+            candidate = replied["document"]
+            mime = (candidate.get("mime_type") or "").lower()
+            name = candidate.get("file_name") or "media.bin"
+            if mime == "image/gif" or name.lower().endswith(".gif"):
+                media_type, media, filename = "animation", candidate, name
+            elif mime.startswith("video/") or name.lower().endswith(
+                (".mp4", ".mov", ".webm", ".m4v", ".mkv")
+            ):
+                media_type, media, filename = "video", candidate, name
+
+        file_id = (media or {}).get("file_id")
+        if not file_id:
+            await self.send(chat_id, "روی یک عکس، ویدیو یا گیف ریپلای کن و بعد دستور «گیف متن» رو بفرست.")
+            return
+
+        if int((media or {}).get("file_size") or 0) > 20 * 1024 * 1024:
+            await self.send(chat_id, "حجم فایل بیشتر از ۲۰ مگابایت است؛ یک فایل سبک‌تر بفرست.")
+            return
+
+        status_message = await self.send(chat_id, "دارم متن رو روی فایل قرار می‌دم؛ چند لحظه صبر کن… 🎬")
+        try:
+            raw, detected_name = await download_media(self.client, file_id)
+            filename = filename or detected_name
+            font_path = await get_font_path()
+
+            if media_type == "photo":
+                output = await asyncio.to_thread(
+                    make_photo_with_text, raw, overlay_text, font_path
+                )
+                await self.client.send_photo(
+                    chat_id,
+                    InputFile(output, file_name="mega-gif-text.jpg"),
+                    caption="✨ ساخته‌شده با مگا بات",
+                    reply_to_message_id=command_message_id,
+                )
+            else:
+                output = await make_animation_with_text(
+                    raw, filename or detected_name, overlay_text, font_path
+                )
+                await self.client.send_animation(
+                    chat_id,
+                    InputFile(output, file_name="mega-gif-text.gif"),
+                    caption="✨ ساخته‌شده با مگا بات",
+                    reply_to_message_id=command_message_id,
+                )
+
+            if status_message and getattr(status_message, "id", None):
+                try:
+                    await self.client.delete_message(chat_id, status_message.id)
+                except Exception:
+                    pass
+        except Exception as exc:
+            log.exception("GIF text processing failed")
+            if status_message and getattr(status_message, "id", None):
+                try:
+                    await self.client.edit_message(
+                        chat_id,
+                        status_message.id,
+                        "❌ نتونستم این فایل رو پردازش کنم.\\n"
+                        "فرمت یا حجم فایل ممکنه پشتیبانی نشه؛ یک عکس، ویدیو یا گیف دیگه امتحان کن.",
+                    )
+                    return
+                except Exception:
+                    pass
+            await self.send(chat_id, "❌ پردازش فایل ناموفق بود؛ یک فایل دیگه امتحان کن.")
+
     async def handle_update(self, update: dict):
         # Diagnostic trace: confirms which update types Bale actually delivers.
         log.info("Received update fields: %s", list(update.keys()))
@@ -1090,6 +1194,22 @@ class MegaBot:
             if await self.moderate_group_message(int(chat_id), message):
                 return
             normalized_text = " ".join(text.replace("\u200c", " ").split())
+            gif_match = re.match(r"^گیف\s+متن(?:\s*[:：]\s*|\s+)?(.*)$", normalized_text)
+            if gif_match:
+                overlay_text = (gif_match.group(1) or "").strip()
+                replied = message.get("reply_to_message") or {}
+                if not replied:
+                    await self.send(int(chat_id),
+                                    "برای استفاده، روی عکس، ویدیو یا گیف ریپلای کن و بنویس:\n"
+                                    "گیف متن متن دلخواه")
+                elif not overlay_text:
+                    await self.send(int(chat_id),
+                                    "متن روی فایل رو هم بعد از دستور بنویس؛ مثلاً:\n"
+                                    "گیف متن سلام به همه ❤️")
+                else:
+                    await self.handle_gif_text(int(chat_id), int(message.get("message_id")),
+                                               replied, overlay_text)
+                return
             command_text = normalized_text.split("@", 1)[0].strip()
             log.debug("Group message received: chat_id=%s; message_id=%s",
                       chat_id, message.get("message_id"))
