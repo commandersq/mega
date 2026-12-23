@@ -967,7 +967,7 @@ class MegaBot:
                     await self.client.edit_message(
                         chat_id,
                         status_message.id,
-                        "❌ نتونستم این فایل رو پردازش کنم.\\n"
+                        "❌ نتونستم این فایل رو پردازش کنم.\n"
                         "فرمت یا حجم فایل ممکنه پشتیبانی نشه؛ یک عکس، ویدیو یا گیف دیگه امتحان کن.",
                     )
                     return
