@@ -1223,7 +1223,7 @@ class MegaBot:
                 "Group message classified: chat=%s sender=%s has_text=%s length=%s panel=%s",
                 chat_id, sender_id, bool(text), len(text), command_text in ("پنل", "panel", "/panel")
             )
-            if command_text in ("پنل", "panel", "/panel"):
+            if command_text in ("پنل", "panel", "/panel") or command_text.startswith(("پنل ", "پنل:", "پنل：", "panel ")):
                 log.info("Group panel command matched in chat %s", chat_id)
                 await self.show_panel_location_choice(
                     int(chat_id), int(message.get("message_id") or 0),
