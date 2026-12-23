@@ -120,11 +120,13 @@ def _make_overlay(text: str, width: int, height: int, font_path: str | None) -> 
     if selected is None:
         font = ImageFont.truetype(font_path, 8) if font_path else ImageFont.load_default()
         stroke = 1
+        original_text = text
         shaped = _shape_text(text)
         while shaped and draw.textbbox((0, 0), shaped + "…", font=font, stroke_width=stroke)[2] > max_width:
             text = text[:-1]
             shaped = _shape_text(text.rstrip())
-        shaped = shaped.rstrip() + ("…" if len(text) < len(" ".join((text or "").split())) else "")
+        if len(text) < len(original_text):
+            shaped = shaped.rstrip() + "…"
         box = draw.textbbox((0, 0), shaped, font=font, stroke_width=stroke)
         selected = (font, stroke, [shaped], [box], [max(1, box[3] - box[1])], 2, max(1, box[3] - box[1]))
 
