@@ -1158,7 +1158,16 @@ class MegaBot:
         if chat.get("type") in ("group", "supergroup"):
             await self.remember_group(chat)
             group_text = (message.get("text") or "").strip()
-            if group_text.split("@", 1)[0].strip() in ("/start", "/استارت", "start", "استارت"):
+            group_command = " ".join(group_text.replace("\\u200c", " ").split())
+            group_command_base = group_command.split("@", 1)[0].strip().casefold()
+            if group_command_base in ("/start", "/استارت", "start", "استارت"):
+                sender_id = int((message.get("from") or {}).get("id") or 0)
+                log.info("Group start command matched: chat=%s sender=%s", chat_id, sender_id)
+                if sender_id:
+                    await self.show_panel_location_choice(
+                        int(chat_id), int(message.get("message_id") or 0),
+                        int(chat_id), sender_id
+                    )
                 return
 
             # Bale reports a newly added bot through the message service field
@@ -1191,8 +1200,6 @@ class MegaBot:
                         "new_chat_member": {"status": "kicked", "user": left_member},
                     }
                 })
-            if await self.moderate_group_message(int(chat_id), message):
-                return
             normalized_text = " ".join(text.replace("\u200c", " ").split())
             gif_match = re.match(r"^گیف\s+متن(?:\s*[:：]\s*|\s+)?(.*)$", normalized_text)
             if gif_match:
@@ -1210,16 +1217,30 @@ class MegaBot:
                     await self.handle_gif_text(int(chat_id), int(message.get("message_id")),
                                                replied, overlay_text)
                 return
-            command_text = normalized_text.split("@", 1)[0].strip()
-            log.debug("Group message received: chat_id=%s; message_id=%s",
-                      chat_id, message.get("message_id"))
-            if command_text == "پنل":
+            command_text = normalized_text.split("@", 1)[0].strip().casefold()
+            sender_id = int((message.get("from") or {}).get("id") or 0)
+            log.info(
+                "Group message classified: chat=%s sender=%s has_text=%s length=%s panel=%s",
+                chat_id, sender_id, bool(text), len(text), command_text in ("پنل", "panel", "/panel")
+            )
+            if command_text in ("پنل", "panel", "/panel"):
                 log.info("Group panel command matched in chat %s", chat_id)
-                await self.show_panel_location_choice(int(chat_id), int(message.get("message_id")),
-                                                       int(chat_id), int((message.get("from") or {}).get("id", 0)))
+                await self.show_panel_location_choice(
+                    int(chat_id), int(message.get("message_id") or 0),
+                    int(chat_id), sender_id
+                )
+                return
+            if await self.moderate_group_message(int(chat_id), message):
+                return
             return
         text = (message.get("text") or "").strip()
-        if text.startswith("/start") or text in ("استارت", "start", "/استارت"):
+        normalized_private = " ".join(text.replace("\\u200c", " ").split())
+        private_command = normalized_private.split("@", 1)[0].strip().casefold()
+        log.info(
+            "Private message classified: chat=%s has_text=%s length=%s start=%s",
+            chat_id, bool(text), len(text), private_command in ("/start", "/استارت", "start", "استارت")
+        )
+        if private_command in ("/start", "/استارت", "start", "استارت"):
             await self.start_private(int(chat_id))
             return
         sender_id = int((message.get("from") or {}).get("id") or chat_id)
