@@ -1038,7 +1038,13 @@ class MegaBot:
             chat_id = (message.get("chat") or {}).get("id")
             message_id = message.get("message_id")
             user_id = (callback.get("from") or {}).get("id")
-            await self.answer_callback(callback["id"])
+            # A failed callback acknowledgement must not cancel the actual
+            # button action. Bale can occasionally time out on this lightweight API.
+            if callback.get("id"):
+                try:
+                    await self.answer_callback(callback["id"])
+                except Exception:
+                    log.warning("Callback acknowledgement failed; continuing action", exc_info=True)
             if not chat_id or not message_id or not user_id:
                 return
             if data == "home" or data.startswith(("filters:", "schedule:", "gback:", "gclose:")):
