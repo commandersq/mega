@@ -1158,7 +1158,7 @@ class MegaBot:
         if chat.get("type") in ("group", "supergroup"):
             await self.remember_group(chat)
             group_text = (message.get("text") or "").strip()
-            group_command = " ".join(group_text.replace("\\u200c", " ").split())
+            group_command = " ".join(group_text.replace("\u200c", " ").split())
             group_command_base = group_command.split("@", 1)[0].strip().casefold()
             if group_command_base in ("/start", "/استارت", "start", "استارت"):
                 sender_id = int((message.get("from") or {}).get("id") or 0)
@@ -1234,7 +1234,7 @@ class MegaBot:
                 return
             return
         text = (message.get("text") or "").strip()
-        normalized_private = " ".join(text.replace("\\u200c", " ").split())
+        normalized_private = " ".join(text.replace("\u200c", " ").split())
         private_command = normalized_private.split("@", 1)[0].strip().casefold()
         log.info(
             "Private message classified: chat=%s has_text=%s length=%s start=%s",
