@@ -86,6 +86,8 @@ def _message_data(message, include_reply: bool = True):
     video = _file_data(_value(message, "video"))
     audio = _file_data(_value(message, "audio"))
     animation = _file_data(_value(message, "animation"))
+    sticker = _file_data(_value(message, "sticker"))
+    video_note = _file_data(_value(message, "video_note"))
     photos = _value(message, "photos", "photo", default=[]) or []
     photos = [_file_data(photo) for photo in photos]
     new_members = _value(message, "new_chat_members", default=[]) or []
@@ -103,6 +105,8 @@ def _message_data(message, include_reply: bool = True):
         "audio": audio,
         "voice": _file_data(_value(message, "voice")),
         "animation": animation,
+        "sticker": sticker,
+        "video_note": video_note,
         "document": document,
         "reply_to_message": _message_data(replied, include_reply=False) if replied else None,
         "forward_from": forwarded_from,
@@ -523,7 +527,8 @@ class MegaBot:
 
     LOCK_LABELS = {
         "photo": "عکس", "video": "ویدیو", "voice": "ویس", "audio": "صوت",
-        "animation": "گیف", "sticker": "استیکر", "document": "فایل",
+        "animation": "گیف", "video_note": "ویدیو گرد",
+        "sticker": "استیکر", "document": "فایل",
         "profanity": "فحش", "english": "انگلیسی",
         "forward": "فوروارد", "link": "لینک و آیدی",
     }
@@ -798,7 +803,7 @@ class MegaBot:
         reason = None
         if message.get("photo") and locks.get("photo"):
             reason = "ارسال عکس قفل است"
-        elif message.get("video") and locks.get("video"):
+        elif (message.get("video") or message.get("video_note")) and locks.get("video"):
             reason = "ارسال ویدیو قفل است"
         elif message.get("voice") and locks.get("voice"):
             reason = "ارسال ویس قفل است"
