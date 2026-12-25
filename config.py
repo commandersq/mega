@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "2138298271:2iMV-ZM56hqeijSBiMJi6voWozUVWeQFfQA")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "2138298271:kj46w7myS8Fs1KCI4eIpE6WUEI5nh_lkPaA")
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:xYkuvEwLnGLFZSymnqCRGWpkWPlpsPfG@postgres.railway.internal:5432/railway")
 OWNER_ID = int(os.getenv("OWNER_ID", "1967315238"))
 BOT_VERSION = os.getenv("BOT_VERSION", "5.0.0 Beta")
