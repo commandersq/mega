@@ -9,8 +9,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "2138298271:0aSgr4kiWGnt0u9IvnVW584M3HxJHZkN_-4")
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:ZsTgEplDSuEkFXMXVlsOcGWRdVMaNyXf@postgres.railway.internal:5432/railway")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "2138298271:2iMV-ZM56hqeijSBiMJi6voWozUVWeQFfQA")
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:xYkuvEwLnGLFZSymnqCRGWpkWPlpsPfG@postgres.railway.internal:5432/railway")
 OWNER_ID = int(os.getenv("OWNER_ID", "1967315238"))
 BOT_VERSION = os.getenv("BOT_VERSION", "5.0.0 Beta")
 POLL_TIMEOUT = int(os.getenv("POLL_TIMEOUT", "25"))
