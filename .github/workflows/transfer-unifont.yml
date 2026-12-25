@@ -30,18 +30,18 @@ jobs:
       - name: Copy exactly one file
         run: |
           mkdir -p mega_bot/assets/fonts
-          cp source/mega_bot/assets/fonts/NotoColorEmoji.ttf mega_bot/assets/fonts/NotoColorEmoji.ttf
-          test -s mega_bot/assets/fonts/NotoColorEmoji.ttf
-          sha256sum mega_bot/assets/fonts/NotoColorEmoji.ttf
+          cp source/mega_bot/assets/fonts/unifont_upper.otf mega_bot/assets/fonts/unifont_upper.otf
+          test -s mega_bot/assets/fonts/unifont_upper.otf
+          sha256sum mega_bot/assets/fonts/unifont_upper.otf
 
       - name: Commit and push only this font
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- mega_bot/assets/fonts/NotoColorEmoji.ttf
+          git add -- mega_bot/assets/fonts/unifont_upper.otf
           if git diff --cached --quiet; then
             echo "The font is already identical; nothing to commit."
             exit 0
           fi
-          git commit -m "Transfer NotoColorEmoji.ttf from Bega source"
+          git commit -m "Transfer unifont_upper.otf from Bega source"
           git push origin HEAD:main
