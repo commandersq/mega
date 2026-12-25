@@ -1,6 +1,10 @@
-name: Transfer one private font from Bega
+name: Transfer one font from public Bega source
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/transfer-unifont.yml"
   workflow_dispatch:
 
 permissions:
@@ -12,13 +16,14 @@ jobs:
     steps:
       - name: Checkout destination
         uses: actions/checkout@v4
+        with:
+          ref: main
 
-      - name: Checkout private source
+      - name: Checkout public source
         uses: actions/checkout@v4
         with:
           repository: commandersw/Bega-bot-bale
           ref: main
-          token: ${{ secrets.SOURCE_REPO_TOKEN }}
           path: source
 
       - name: Copy exactly one file
@@ -26,15 +31,16 @@ jobs:
           mkdir -p mega_bot/assets/fonts
           cp source/mega_bot/assets/fonts/unifont.otf mega_bot/assets/fonts/unifont.otf
           test -s mega_bot/assets/fonts/unifont.otf
+          sha256sum mega_bot/assets/fonts/unifont.otf
 
-      - name: Commit and push
+      - name: Commit and push only this font
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add mega_bot/assets/fonts/unifont.otf
+          git add -- mega_bot/assets/fonts/unifont.otf
           if git diff --cached --quiet; then
-            echo "File is already identical; nothing to commit."
+            echo "The font is already identical; nothing to commit."
             exit 0
           fi
-          git commit -m "Transfer unifont.otf from private Bega source"
-          git push
+          git commit -m "Transfer unifont.otf from Bega source"
+          git push origin HEAD:main
