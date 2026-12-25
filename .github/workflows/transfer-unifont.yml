@@ -1,3 +1,4 @@
+# One-file transfer workflow; config.py is intentionally untouched.
 name: Transfer one font from public Bega source
 
 on:
