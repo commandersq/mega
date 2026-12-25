@@ -1,0 +1,40 @@
+name: Transfer one private font from Bega
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout destination
+        uses: actions/checkout@v4
+
+      - name: Checkout private source
+        uses: actions/checkout@v4
+        with:
+          repository: commandersw/Bega-bot-bale
+          ref: main
+          token: ${{ secrets.SOURCE_REPO_TOKEN }}
+          path: source
+
+      - name: Copy exactly one file
+        run: |
+          mkdir -p mega_bot/assets/fonts
+          cp source/mega_bot/assets/fonts/unifont.otf mega_bot/assets/fonts/unifont.otf
+          test -s mega_bot/assets/fonts/unifont.otf
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add mega_bot/assets/fonts/unifont.otf
+          if git diff --cached --quiet; then
+            echo "File is already identical; nothing to commit."
+            exit 0
+          fi
+          git commit -m "Transfer unifont.otf from private Bega source"
+          git push
