@@ -5,7 +5,7 @@ import { call } from './api';
 import { Download, File as FileIcon, X } from 'lucide-react';
 
 type Props = { id: string; name: string; size?: number | null; duration?: number | null };
-const bytes = (n?: number | null) => !n ? '' : n < 1024 ? \`\${n} B\` : n < 1024 ** 2 ? \`\${(n / 1024).toFixed(1)} KB\` : \`\${(n / 1024 ** 2).toFixed(1)} MB\`;
+const bytes = (n?: number | null) => !n ? '' : n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`;
 export default function Attachment(p: Props) {
   return /\.(mp3|m4a|ogg|wav|weba|aac|flac)$/i.test(p.name) ? <AudioCard {...p} /> : <Media {...p} />;
 }
