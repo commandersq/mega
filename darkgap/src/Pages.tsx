@@ -10,7 +10,7 @@ import { ask, copy } from './dialog';
 import { Pencil, Settings, User, MessageCircle, Lock, Bell, BellOff, Database, Folder, Laptop, Camera, ArrowRight, MoreVertical, Search, Share2, Users, Megaphone, UserPlus, Link, Bookmark, Globe } from 'lucide-react';
 
 export type Me = { username: string; display: string | null; bio: string | null; avatar: string | null; hide: boolean; verified: boolean; custom_status: string | null; banner: string | null; birthday: string | null; presence_mode: 'online' | 'offline' | 'dnd' };
-type Props = { page: string; go: (p: string) => void; contacts: { username: string; name: string; status: string; pic: ReactNode; open: () => void }[];
+type Props = { page: string; go: (p: string) => void; contacts: { username: string; name: string; status: string; customStatus?: string | null; online?: boolean; pic: ReactNode; open: () => void }[];
   light: boolean; toggle: () => void; size: number; setSize: (n: number) => void; password: () => void; logout: () => void; make: (k: string) => void; start: (u: string) => void; join: (id: string) => void };
 
 const decodeVapidKey = (value: string) => {
@@ -233,7 +233,7 @@ export default function Pages(p: Props) {
       </div>
       {publics.length > 0 && <div className="card">{publics.map(c => <Row key={c.id} icon={<Megaphone />} color="#555" title={c.title} sub={tr('کانال عمومی')} on={() => p.join(c.id)} />)}</div>}
       <div className="card">{p.contacts.length === 0 && <p className="note">{tr('با ساختن گفتگوی خصوصی، مخاطب اینجا دیده می‌شود.')}</p>}
-        {p.contacts.map(c => <button className="row" key={c.username} onClick={c.open}>{c.pic}<span><b>{c.name}</b><small>{c.status}</small></span></button>)}</div>
+        {p.contacts.map(c => <button className="row" key={c.username} onClick={c.open}>{c.pic}<span><b>{c.name}</b>{c.customStatus && <small className="status-chip">{c.customStatus}</small>}<small>{c.status}</small></span></button>)}</div>
     </div>
   );
   if (!me) return <div className="page"><p className="note">{tr(error) || tr('در حال بارگذاری…')}</p></div>;
