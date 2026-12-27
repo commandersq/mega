@@ -49,6 +49,7 @@ app.post('/api/auth', async (req, res) => {
       if (RESERVED.includes(username) || u || (await q('select 1 from chats where link=$1', [username])).length) return res.status(400).json({ error: 'این نام کاربری گرفته شده' });
       [u] = await q('insert into users(username,pass) values($1,$2) returning *', [username, await bcrypt.hash(password, 10)]);
     } else if (!u || !(await bcrypt.compare(password, u.pass))) return res.status(401).json({ error: 'نام کاربری یا رمز اشتباه است' });
+    if (u && (await q('select 1 from user_bans where user_id=$1', [u.id])).length) return res.status(403).json({ error: 'این اکانت بن شده است' });
     const token = randomBytes(32).toString('hex');
     await q('insert into sessions(token,user_id,ua,ip) values($1,$2,$3,$4)', [hash(token), u.id, String(req.get('user-agent') || '').slice(0, 300), req.ip]);
     res.json({ token });
@@ -60,7 +61,7 @@ const io = new Server(http, { maxHttpBufferSize: 1e6 });
 io.use(async (s, next) => {
   try {
     s.data.token = hash(s.handshake.auth.token);
-    const [r] = await q('select user_id,id from sessions where token=$1 and expires>now()', [s.data.token]);
+    const [r] = await q('select s.user_id,s.id from sessions s where s.token=$1 and s.expires>now() and not exists(select 1 from user_bans b where b.user_id=s.user_id)', [s.data.token]);
     if (!r) return next(new Error('unauthorized'));
     s.data.me = r.user_id; s.data.sid = r.id; next();
   } catch { next(new Error('server')); }
@@ -133,7 +134,7 @@ const api = {
     if ((await role(chat, me)).role === 'member') throw new Bad('مجاز نیست');
     return q('select l.id,l.action,l.at,a.username actor,t.username target from audit l join users a on a.id=l.actor left join users t on t.id=l.target where chat_id=$1 order by l.at desc limit 50', [chat]);
   },
-  rooms: async me => (await q(`select c.id,c.kind,c.title,c.about,c.avatar,c.locked,(select archived from members where chat_id=c.id and user_id=$1) archived,(select closed from members where chat_id=c.id and user_id=$1) closed,c.pinned,(select body from messages where id=c.pinned) pinned_body,c.public,c.link,(select json_agg(json_build_object('user_id',u.id,'role',m.role,'muted',m.muted,'bot',u.bot,'monthly',case when u.bot then (select count(distinct x.user_id) from members x join members b on b.chat_id=x.chat_id and b.user_id=u.id join chats d on d.id=x.chat_id and d.kind='dm' where x.user_id<>u.id and exists(select 1 from sessions z where z.user_id=x.user_id and z.active>now()-interval '30 days')) end,'denied',m.denied,'read_at',m.read_at,'seen',u.seen,'hide',u.hide,'profiles',json_build_object('username',u.username,'display',u.display,'bio',u.bio,'avatar',u.avatar)))
+  rooms: async me => (await q(`select c.id,c.kind,c.title,c.about,c.avatar,c.locked,(select archived from members where chat_id=c.id and user_id=$1) archived,(select closed from members where chat_id=c.id and user_id=$1) closed,c.pinned,(select body from messages where id=c.pinned) pinned_body,c.public,c.link,(select json_agg(json_build_object('user_id',u.id,'role',m.role,'muted',m.muted,'bot',u.bot,'monthly',case when u.bot then (select count(distinct x.user_id) from members x join members b on b.chat_id=x.chat_id and b.user_id=u.id join chats d on d.id=x.chat_id and d.kind='dm' where x.user_id<>u.id and exists(select 1 from sessions z where z.user_id=x.user_id and z.active>now()-interval '30 days')) end,'denied',m.denied,'read_at',m.read_at,'seen',u.seen,'hide',u.hide,'profiles',json_build_object('username',u.username,'display',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then 'اکانت بن‌شده' else u.display end,'bio',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.bio end,'avatar',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.avatar end,'verified',u.verified,'banned',exists(select 1 from user_bans ub where ub.user_id=u.id))))
     from members m join users u on u.id=m.user_id where m.chat_id=c.id) members,
     (select json_build_object('body',body,'at',created_at) from messages where chat_id=c.id and created_at>(select gone from members where chat_id=messages.chat_id and user_id=$1) and not exists(select 1 from hidden h where h.message_id=messages.id and h.user_id=$1) order by created_at desc limit 1) last,
     (select count(*)::int from messages x join members me on me.chat_id=x.chat_id and me.user_id=$1 where x.chat_id=c.id and x.sender<>$1 and x.created_at>me.read_at) unread
@@ -164,7 +165,7 @@ const api = {
   },
   async resolve(me, { id }) {
     const name = String(id).replace(/^@/, '').toLowerCase();
-    const [u] = await q('select username,coalesce(display,username) title,bio about,avatar from users where username=$1', [name]);
+    const [u] = await q("select username,case when exists(select 1 from user_bans b where b.user_id=users.id) then 'اکانت بن‌شده' else coalesce(display,username) end title,case when exists(select 1 from user_bans b where b.user_id=users.id) then null else bio end about,case when exists(select 1 from user_bans b where b.user_id=users.id) then null else avatar end avatar,verified,exists(select 1 from user_bans b where b.user_id=users.id) banned from users where username=$1", [name]);
     if (u) return { type: 'user', ...u };
     const [c] = await q('select id,kind,title,about,avatar,(select count(*)::int from members where chat_id=chats.id) count,exists(select 1 from members where chat_id=chats.id and user_id=$2) as member from chats where (public and link=$1) or (kind in (\'group\',\'channel\') and id::text=$1)', [name, me]);
     return c ? { type: 'chat', ...c } : null;
@@ -350,6 +351,24 @@ const api = {
     for (const c of await onButton(q, me, id, String(action))) await notify(c);
   },
   isOwner: async me => (await q('select 1 from users where id=$1 and username=$2', [me, 'commander04'])).length > 0,
+  async adminUser(me, { user, action }) {
+    if (!(await api.isOwner(me))) throw new Bad('مجاز نیست');
+    const [target] = await q('select id,username,bot from users where username=$1', [String(user || '').toLowerCase()]);
+    if (!target || target.id === me || target.bot || target.username === 'commander04') throw new Bad('این حساب قابل مدیریت نیست');
+    if (!['verify','unverify','ban','unban'].includes(action)) throw new Bad('عملیات نامعتبر است');
+    if (action === 'verify' || action === 'unverify') {
+      await q('update users set verified=$2 where id=$1', [target.id, action === 'verify']);
+    } else if (action === 'ban') {
+      await q('insert into user_bans(user_id,banned_by) values($1,$2) on conflict(user_id) do update set banned_by=excluded.banned_by,banned_at=now()', [target.id, me]);
+      await q('delete from sessions where user_id=$1', [target.id]);
+      io.in(target.id).disconnectSockets(true);
+    } else {
+      await q('delete from user_bans where user_id=$1', [target.id]);
+    }
+    await presence(target.id);
+    for (const x of await q('select distinct user_id from members where chat_id in (select chat_id from members where user_id=$1)', [target.id])) io.to(x.user_id).emit('changed');
+    return { verified: (await q('select verified from users where id=$1', [target.id]))[0].verified, banned: (await q('select 1 from user_bans where user_id=$1', [target.id])).length > 0 };
+  },
   async botEdit(me, { name, bio, avatar, username }) {
     if (!(await api.isOwner(me))) throw new Bad('مجاز نیست');
     const [bot] = await q('select id from users where bot limit 1');
