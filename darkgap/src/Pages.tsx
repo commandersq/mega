@@ -132,17 +132,18 @@ export function UserProfile(p: { id: string; targetUserId?: string; botUserId?: 
         ? <button className="row danger" onClick={toggleBlock}>{isBlocked ? tr('رفع مسدودی') : tr('مسدود کردن')}</button>
         : <button className="row" onClick={share}><Share2 size={18} />{tr('اشتراک نام')}</button>}</div>}
       {view && <Photos owner={p.username ?? p.id} mine={!!p.canManagePhotos || (!!p.bot && boss)} close={() => setView(false)} />}
-      <div className="profile-banner" style={p.banner ? { backgroundImage: 'url(' + p.banner + ')' } : undefined} />
-      <div className="profile-identity">
-        <div className="profile-avatar">
-          <div onClick={() => setView(true)}>{p.pic}</div>
-          {presenceTone({online:p.online,hide:p.hide,banned:p.banned,presence_mode:p.presenceMode}) !== 'none'
-            && <i className={'presence-dot ' + presenceTone({online:p.online,hide:p.hide,banned:p.banned,presence_mode:p.presenceMode})} />}
-        </div>
-        <div className="profile-names">
-          <h2>{p.name}<Badge user={p.username} verified={verified} /></h2>
-          {p.customStatus && <span className="status-chip">{p.customStatus}</span>}
-          <small>{p.status}</small>
+      <div className="profile-banner profile-banner-user" style={p.banner ? { backgroundImage: 'url(' + p.banner + ')' } : undefined}>
+        <div className="profile-banner-identity">
+          <div className="profile-avatar">
+            <div onClick={() => setView(true)}>{p.pic}</div>
+          </div>
+          <div className="profile-names">
+            <div className="profile-name-line">
+              <h2>{p.name}<Badge user={p.username} verified={verified} /></h2>
+              {p.customStatus && <span className="status-chip"><i className={'chat-status-dot ' + presenceTone({online:p.online,hide:p.hide,banned:p.banned,presence_mode:p.presenceMode})} />{p.customStatus}</span>}
+            </div>
+            <small>{p.status}</small>
+          </div>
         </div>
       </div>
       <div className="trio">
