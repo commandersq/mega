@@ -1,0 +1,203 @@
+import { mb } from './Audio';
+import Devices from './Devices';
+import Photos from './Photos';
+import { Badge, bots } from './Badge';
+import { tr, lang } from './i18n';
+import { FormEvent, useEffect, useState, ReactNode } from 'react';
+import { call } from './api';
+import Attachment from './File';
+import { ask, copy } from './dialog';
+import { Pencil, Settings, User, MessageCircle, Lock, Bell, BellOff, Database, Folder, Laptop, Camera, ArrowRight, MoreVertical, Search, Share2, Users, Megaphone, UserPlus, Link, Bookmark, Globe } from 'lucide-react';
+
+export type Me = { username: string; display: string | null; bio: string | null; avatar: string | null; hide: boolean };
+type Props = { page: string; go: (p: string) => void; contacts: { username: string; name: string; status: string; pic: ReactNode; open: () => void }[];
+  light: boolean; toggle: () => void; size: number; setSize: (n: number) => void; password: () => void; logout: () => void; make: (k: string) => void; start: (u: string) => void; join: (id: string) => void };
+
+export const pref = (k: string) => localStorage.getItem(k) || '';
+const list = (k: string) => pref(k).split(',').filter(Boolean);
+const flip = (k: string, v: string) => localStorage.setItem(k, (list(k).includes(v) ? list(k).filter(x => x !== v) : [...list(k), v]).join());
+
+export const shrink = async (file: File) => {
+  const img = await createImageBitmap(file), c = document.createElement('canvas');
+  c.width = c.height = 480;
+  const s = Math.min(img.width, img.height);
+  c.getContext('2d')!.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 480, 480);
+  return c.toDataURL('image/jpeg', 0.8);
+};
+const Row = ({ icon, color, title, sub, on }: { icon: ReactNode; color: string; title: string; sub: string; on: () => void }) =>
+  <button className="row" onClick={on}><i className="tile" style={{ background: color }}>{icon}</i><span><b>{title}</b><small>{sub}</small></span></button>;
+
+export function UserProfile(p: { id: string; name: string; status: string; pic: ReactNode; username?: string; bio?: string | null;
+  msgs: { id: string; body: string; file_id: string | null; file_name: string | null }[]; close: () => void; children?: ReactNode;
+  groups?: { id: string; name: string }[]; open?: (id: string) => void; message?: () => void }) {
+  const [tab, setTab] = useState('media');
+  const [muted, setMuted] = useState(list('muted').includes(p.id));
+  const [menu, setMenu] = useState(false);
+  const [isBlocked, setBlocked] = useState(false);
+  useEffect(() => { if (p.username) call<boolean>('blocked', { user: p.username }).then(setBlocked, () => {}); }, [p.username]);
+  const official = !!p.username && bots.has(p.username);
+  const [boss, setBoss] = useState(false);
+  useEffect(() => { if (official) call<boolean>('isOwner').then(setBoss, () => {}); }, [official]);
+  const [botError, setBotError] = useState('');
+  const botEdit = (data: object) => call('botEdit', data).then(() => { setMenu(false); setBotError(''); }, e => setBotError(e.message));
+  const botAsk = (field: string, label: string) => ask(tr(label), '').then(v => v !== null && v.trim() && botEdit({ [field]: v }));
+  const toggleBlock = () => call('block', { user: p.username, on: !isBlocked }).then(() => { setBlocked(!isBlocked); setMenu(false); }, () => {});
+  const [view, setView] = useState(false);
+  const media = /\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i, voice = /\.(weba|ogg|mp3|m4a|wav)$/i;
+  const items = p.msgs.filter(m => tab === 'gifs' ? m.file_id && /\.gif$/i.test(m.file_name!) : tab === 'links' ? /https?:\/\//.test(m.body) : m.file_id && (
+    tab === 'media' ? media.test(m.file_name!) : tab === 'voice' ? voice.test(m.file_name!) : !media.test(m.file_name!) && !voice.test(m.file_name!)));
+  const share = () => copy(p.username ? '@' + p.username : p.name);
+  return (
+    <div className="page over">
+      <div className="top"><button className="round" aria-label={tr('بازگشت')} onClick={p.close}><ArrowRight /></button>
+        <button className="round" aria-label={tr('منو')} onClick={() => setMenu(!menu)}><MoreVertical /></button></div>
+      {botError && <p role="alert">{tr(botError)}</p>}
+      {menu && official && boss && <div className="card pop">
+        <button className="row" onClick={() => botAsk('name', 'تنظیم نام')}>{tr('تنظیم نام')}</button>
+        <button className="row" onClick={() => botAsk('bio', 'تنظیم بیو')}>{tr('تنظیم بیو')}</button>
+        <label className="row">{tr('تنظیم پروفایل')}<input type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) shrink(f).then(avatar => botEdit({ avatar }), () => setBotError('عکس خوانده نشد')); }} /></label>
+        <button className="row" onClick={() => botAsk('username', 'تنظیم آیدی')}>{tr('تنظیم آیدی')}</button>
+      </div>}
+      {menu && !official && <div className="card pop">{p.username
+        ? <button className="row danger" onClick={toggleBlock}>{isBlocked ? tr('رفع مسدودی') : tr('مسدود کردن')}</button>
+        : <button className="row" onClick={share}><Share2 size={18} />{tr('اشتراک نام')}</button>}</div>}
+      {view && <Photos owner={p.username ?? p.id} close={() => setView(false)} />}
+      <div className="hero big"><div onClick={() => setView(true)}>{p.pic}</div><h2>{p.name}<Badge user={p.username} /></h2><small>{p.status}</small></div>
+      <div className="trio">
+        <button onClick={p.message ?? p.close}><MessageCircle />{tr('پیام')}</button>
+        <button onClick={() => { flip('muted', p.id); setMuted(!muted); }}>{muted ? <BellOff /> : <Bell />}{muted ? tr('با صدا') : tr('بی‌صدا')}</button>
+        <button onClick={share}><Share2 />{tr('اشتراک')}</button>
+      </div>
+      {p.username && <div className="card info-card"><b dir="auto">@{p.username}<Badge user={p.username} /></b><small>{tr('نام کاربری')}</small>{p.bio && <><b dir="auto">{p.bio}</b><small>{tr('بیو')}</small></>}</div>}
+      {p.children && <div className="card info">{p.children}</div>}
+      <div className="seg">{[['media', tr('رسانه')], ['files', tr('فایل')], ['links', tr('لینک')], ['gifs', tr('گیف')], ...(p.groups ? [['groups', tr('گروه‌ها')]] : []), ['voice', tr('صدا')]].map(([k, t]) =>
+        <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t}</button>)}</div>
+      {tab === 'groups' ? <div className="card">{p.groups!.map(g => <button className="row" key={g.id} onClick={() => p.open!(g.id)}>{g.name}</button>)}</div> : items.length === 0 ? <p className="note">{tr('هنوز چیزی اینجا نیست')}</p> :
+        <div className={tab === 'media' ? 'grid' : 'card info-card'}>{items.map(m => <div key={m.id}>{m.file_id ? <Attachment id={m.id} name={m.file_name!} /> : <p dir="auto">{m.body}</p>}</div>)}</div>}
+    </div>
+  );
+}
+
+export default function Pages(p: Props) {
+  const [me, setMe] = useState<Me | null>(null);
+  const [sub, setSub] = useState('');
+  const [view, setView] = useState(false);
+  const [error, setError] = useState('');
+  const [find, setFind] = useState<string | null>(null);
+  const [devices, setDevices] = useState(0);
+  const [files, setFiles] = useState({ used: 0, quota: 5 * 1024 ** 3, n: 0 });
+  const [, refresh] = useState(0);
+  const [publics, setPublics] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => { if (p.page === 'contacts') call('publics').then(setPublics, () => {}); }, [p.page]);
+  const fail = (e: Error) => setError(e.message);
+  const load = () => call<Me>('me').then(setMe, fail);
+  useEffect(() => { load(); call<number>('devices').then(setDevices, fail); call<typeof files>('storage').then(setFiles, fail); }, []);
+  useEffect(() => setSub(''), [p.page]);
+  const save = (data: Partial<Me>) => call('profile', { ...me, ...data }).then(() => { setError(''); load(); }, fail);
+  const toggle = (k: string, v = 'off') => { flip(k, v); refresh(n => n + 1); };
+  const open = (s: string) => { p.go('settings'); setTimeout(() => setSub(s)); };
+
+  if (p.page === 'contacts') return (
+    <div className="page"><h2>{tr('مخاطبین')}</h2>
+      <div className="card">
+        <Row icon={<Users />} color="#2f7dd1" title={tr('گروه تازه')} sub={tr('ساخت گروه')} on={() => p.make('group')} />
+        <Row icon={<Megaphone />} color="#2e9d57" title={tr('کانال تازه')} sub={tr('ساخت کانال')} on={() => p.make('channel')} />
+        <Row icon={<UserPlus />} color="#d7263d" title={tr('پیام به نام کاربری')} sub={tr('گفتگوی خصوصی')} on={() => ask(tr('نام کاربری'), '').then(u => u && p.start(u.trim().toLowerCase()))} />
+        <Row icon={<Link />} color="#d98a1c" title={tr('پیوستن به کانال')} sub={tr('با کد یا لینک')} on={() => p.make('join')} />
+        <Row icon={<Bookmark />} color="#7a4fd0" title={tr('پیام‌های ذخیره‌شده')} sub={tr('یادداشت برای خودتان')} on={() => p.make('saved')} />
+      </div>
+      {publics.length > 0 && <div className="card">{publics.map(c => <Row key={c.id} icon={<Megaphone />} color="#555" title={c.title} sub={tr('کانال عمومی')} on={() => p.join(c.id)} />)}</div>}
+      <div className="card">{p.contacts.length === 0 && <p className="note">{tr('با ساختن گفتگوی خصوصی، مخاطب اینجا دیده می‌شود.')}</p>}
+        {p.contacts.map(c => <button className="row" key={c.username} onClick={c.open}>{c.pic}<span><b>{c.name}</b><small>{c.status}</small></span></button>)}</div>
+    </div>
+  );
+  if (!me) return <div className="page"><p className="note">{tr(error) || tr('در حال بارگذاری…')}</p></div>;
+
+  const photo = (f?: File) => f && shrink(f).then(avatar => save({ avatar }), () => setError(tr('عکس خوانده نشد')));
+  const picker = <input type="file" accept="image/*" hidden onChange={e => photo(e.target.files?.[0])} />;
+  const rows: [string, ReactNode, string, string, string][] = [
+    ['account', <User />, '#2f7dd1', tr('حساب'), tr('نام کاربری، نام و بیو')],
+    ['chat', <MessageCircle />, '#d98a1c', tr('تنظیمات گفتگو'), tr('تم و اندازه متن')],
+    ['privacy', <Lock />, '#2e9d57', tr('حریم خصوصی و امنیت'), tr('آخرین بازدید و رمز')],
+    ['notify', <Bell />, '#d7263d', tr('اعلان‌ها'), tr('صدای پیام')],
+    ['data', <Database />, '#4a6fd8', tr('داده و حافظه'), tr('دانلود رسانه')],
+    ['folders', <Folder />, '#2f9bd1', tr('پوشه‌های گفتگو'), tr('تب‌های لیست')],
+    ['devices', <Laptop />, '#2aa5a0', tr('دستگاه‌ها'), `${devices} ${tr('نشست فعال')}`]];
+
+  rows.push(['language', <Globe />, '#7a4fd0', tr('زبان'), lang === 'en' ? 'English' : 'فارسی']);
+
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    save({ display: String(f.get('display')), bio: String(f.get('bio')) }).then(() => setSub(''));
+  }
+  const sw = (title: string, on: boolean, act: () => void) => <button className="row" onClick={act}><span><b>{title}</b></span><u className={on ? 'sw on' : 'sw'} /></button>;
+  const form = <form className="card new" onSubmit={submit}>
+    <input name="display" defaultValue={me.display ?? ''} placeholder={tr('نام نمایشی')} maxLength={40} />
+    <input name="bio" defaultValue={me.bio ?? ''} placeholder={tr('بیو')} maxLength={140} />
+    <button className="primary">{tr('ذخیره')}</button></form>;
+  const info = <div className="card info-card"><b dir="auto">{me.bio || tr('هنوز بیو ندارید')}</b><small>{tr('بیو')}</small><b dir="auto">@{me.username}</b><small>{tr('نام کاربری')}</small></div>;
+
+  if (sub) return (
+    <div className="page" key={sub}>
+      <div className="top"><button className="round" aria-label={tr('بازگشت')} onClick={() => setSub('')}><ArrowRight /></button></div>
+      <h2>{rows.find(r => r[0] === sub)?.[3] ?? tr('ویرایش اطلاعات')}</h2>
+      {error && <p role="alert">{tr(error)}</p>}
+      {sub === 'account' || sub === 'edit' ? <>{form}{info}</> : <div className="card">
+        {sub === 'language' && [['en', 'English'], ['fa', 'فارسی']].map(([k, label]) => <div key={k}>{sw(label, lang === k, () => { localStorage.setItem('lang', k); location.reload(); })}</div>)}
+        {sub === 'chat' && <>{sw(tr('حالت شب'), !p.light, p.toggle)}<label className="row">{tr('اندازه متن')} <input type="range" min="13" max="19" value={p.size} onChange={e => p.setSize(+e.target.value)} /></label></>}
+        {sub === 'privacy' && <>{sw(tr('نمایش آخرین بازدید و آنلاین'), !me.hide, () => save({ hide: !me.hide }))}<button className="row" onClick={p.password}>{tr('تغییر رمز عبور')}</button></>}
+        {sub === 'notify' && <>
+          {sw(tr('صدای پیام تازه'), !pref('sound'), () => toggle('sound'))}
+          {sw(tr('اعلان مرورگر در پس‌زمینه'), pref('browserNotify') === 'on', () => {
+            if (pref('browserNotify') === 'on') {
+              localStorage.setItem('browserNotify', 'off');
+              refresh(n => n + 1);
+              return;
+            }
+            if (!('Notification' in window)) {
+              setError(tr('مرورگر از اعلان پشتیبانی نمی‌کند'));
+              return;
+            }
+            Notification.requestPermission().then(permission => {
+              localStorage.setItem('browserNotify', permission === 'granted' ? 'on' : 'off');
+              refresh(n => n + 1);
+            });
+          })}
+          <p className="note">{tr('برای اعلان پس از بسته‌شدن سایت، Termux و Termux:API باید فعال باشند.')}</p>
+        </>}
+        {sub === 'data' && <>{sw(tr('دانلود خودکار رسانه'), !pref('manual'), () => toggle('manual'))}<p className="note">{files.n} {tr('فایل')} · {tr('مصرف‌شده')}: {mb(files.used)} · {tr('باقی‌مانده')}: {mb(files.quota - files.used)}<progress value={files.used} max={files.quota} /></p></>}
+        {sub === 'folders' && [['dm', tr('تب خصوصی')], ['group', tr('تب گروه')], ['channel', tr('تب کانال')]].map(([k, t]) => <div key={k}>{sw(t, !list('tabs').includes(k), () => toggle('tabs', k))}</div>)}
+        {sub === 'devices' && <Devices />}
+      </div>}
+    </div>
+  );
+
+  const settings = p.page === 'settings';
+  return (
+    <div className="page" key={p.page}>
+      <div className="top">
+        <button className="round" aria-label={tr('اشتراک نام کاربری')} onClick={() => copy('@' + me.username)}><Share2 /></button>
+        <button className="round" aria-label={settings ? tr('جستجو') : tr('خروج')} onClick={() => settings ? setFind(find === null ? '' : null) : ask(tr('خارج می‌شوید؟')).then(r => r !== null && p.logout())}>{settings ? <Search /> : <MoreVertical />}</button>
+      </div>
+      {find !== null && settings && <input className="search" autoFocus placeholder={tr('جستجو در تنظیمات')} value={find} onChange={e => setFind(e.target.value)} />}
+      <div className="hero big">
+        {settings ? <label className="photo">{me.avatar ? <img src={me.avatar} alt={tr('عکس پروفایل')} /> : <i>{me.username[0].toUpperCase()}</i>}{settings && <em><Camera size={18} /></em>}{picker}</label> : <div className="photo" onClick={() => setView(true)}>{me.avatar ? <img src={me.avatar} alt="" /> : <i>{me.username[0].toUpperCase()}</i>}</div>}
+        {view && <Photos owner={me.username} mine close={() => { setView(false); load(); }} />}
+        <h2>{me.display || me.username}<Badge user={me.username} /></h2><small>{settings ? <bdi>@{me.username}</bdi> : tr('آنلاین')}</small>
+      </div>
+      {error && <p role="alert">{tr(error)}</p>}
+      {settings ? <>
+        <div className="card">{rows.filter(r => !find || (r[3] + r[4]).includes(find)).map(([k, icon, color, title, s]) => <Row key={k} icon={icon} color={color} title={title} sub={s} on={() => setSub(k)} />)}</div>
+        <div className="card"><button className="row" onClick={() => ask(tr('خارج می‌شوید؟')).then(r => r !== null && p.logout())}>{tr('خروج از حساب')}</button></div>
+      </> : <>
+        <div className="trio">
+          <label><Camera />{tr('عکس تازه')}{picker}</label>
+          <button onClick={() => setSub('edit')}><Pencil />{tr('ویرایش')}</button>
+          <button onClick={() => open('')}><Settings />{tr('تنظیمات')}</button>
+        </div>
+        {info}
+      </>}
+    </div>
+  );
+}
