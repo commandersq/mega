@@ -258,6 +258,11 @@ export default function Pages(p: Props) {
     const f = new FormData(e.currentTarget);
     save({ display: String(f.get('display')), bio: String(f.get('bio')), custom_status: String(f.get('custom_status')).slice(0,50) }).then(() => setSub(''));
   }
+  function submitStatus(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    save({ custom_status: String(f.get('status') || '').trim().slice(0,50) });
+  }
   const sw = (title: string, on: boolean, act: () => void) => <button className="row" onClick={act}><span><b>{title}</b></span><u className={on ? 'sw on' : 'sw'} /></button>;
   const form = <form className="card new" onSubmit={submit}>
     <input name="display" defaultValue={me.display ?? ''} placeholder={tr('نام نمایشی')} maxLength={40} />
@@ -340,6 +345,10 @@ export default function Pages(p: Props) {
         {view && <Photos owner={me.username} mine close={() => { setView(false); load(); }} />}
         <div className="profile-names"><h2>{me.display || me.username}<Badge user={me.username} verified={me.verified} /></h2>
           {me.custom_status && <span className="status-chip">{me.custom_status}</span>}
+          {!settings && <form className="profile-status-edit" onSubmit={submitStatus}>
+            <input name="status" defaultValue={me.custom_status ?? ''} maxLength={50} placeholder={tr('وضعیت')} />
+            <button type="submit">{tr('ذخیره')}</button>
+          </form>}
           <small>{me.presence_mode === 'dnd' ? tr('مزاحم نشوید') : me.presence_mode === 'offline' ? tr('آفلاین') : tr('آنلاین')}</small>
         </div>
       </div>
