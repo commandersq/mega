@@ -19,6 +19,18 @@ const decodeVapidKey = (value: string) => {
   return Uint8Array.from(raw, c => c.charCodeAt(0));
 };
 
+
+let ownerStatusCache: boolean | undefined;
+let ownerStatusRequest: Promise<boolean> | null = null;
+const getOwnerStatus = () => {
+  if (ownerStatusCache !== undefined) return Promise.resolve(ownerStatusCache);
+  if (!ownerStatusRequest) ownerStatusRequest = call<boolean>('isOwner').then(value => {
+    ownerStatusCache = value;
+    return value;
+  }, () => false);
+  return ownerStatusRequest;
+};
+
 export const pref = (k: string) => localStorage.getItem(k) || '';
 const list = (k: string) => pref(k).split(',').filter(Boolean);
 const flip = (k: string, v: string) => localStorage.setItem(k, (list(k).includes(v) ? list(k).filter(x => x !== v) : [...list(k), v]).join());
@@ -77,15 +89,32 @@ export function UserProfile(p: { id: string; targetUserId?: string; botUserId?: 
   msgs: { id: string; body: string; file_id: string | null; file_name: string | null }[]; close: () => void; children?: ReactNode;
   groups?: { id: string; name: string }[]; open?: (id: string) => void; message?: () => void;
   verified?: boolean; banned?: boolean; canManagePhotos?: boolean; bot?: boolean; online?: boolean; hide?: boolean;
-  presenceMode?: 'online' | 'offline' | 'dnd'; banner?: string | null }) {
+  presenceMode?: 'online' | 'offline' | 'dnd'; banner?: string | null; blocked?: boolean;
+  mediaUserId?: string }) {
   const [tab, setTab] = useState('media');
   const [muted, setMuted] = useState(list('muted').includes(p.id));
   const [menu, setMenu] = useState(false);
-  const [isBlocked, setBlocked] = useState(false);
-  useEffect(() => { if (p.username) call<boolean>('blocked', { user: p.username }).then(setBlocked, () => {}); }, [p.username]);
+  const [isBlocked, setBlocked] = useState(!!p.blocked);
+  const [profileMsgs, setProfileMsgs] = useState(p.msgs);
+  const [mediaLoading, setMediaLoading] = useState(false);
+  useEffect(() => {
+    if (p.blocked !== undefined) { setBlocked(p.blocked); return; }
+    if (p.username) call<boolean>('blocked', { user: p.username }).then(setBlocked, () => {});
+  }, [p.username, p.blocked]);
+  useEffect(() => {
+    if (!p.mediaUserId) return;
+    let live = true;
+    setProfileMsgs([]);
+    setMediaLoading(true);
+    call<typeof p.msgs>('userMedia', { userId: p.mediaUserId })
+      .then(data => { if (live) setProfileMsgs(data); })
+      .catch(() => {})
+      .finally(() => { if (live) setMediaLoading(false); });
+    return () => { live = false; };
+  }, [p.mediaUserId]);
   const official = !!p.bot || (!!p.username && bots.has(p.username));
   const [boss, setBoss] = useState(false);
-  useEffect(() => { call<boolean>('isOwner').then(setBoss, () => {}); }, []);
+  useEffect(() => { let live = true; getOwnerStatus().then(value => { if (live) setBoss(value); }); return () => { live = false; }; }, []);
   const [verified, setVerified] = useState(!!p.verified);
   const [banned, setBanned] = useState(!!p.banned);
   useEffect(() => { setVerified(!!p.verified); setBanned(!!p.banned); }, [p.verified, p.banned]);
@@ -102,7 +131,8 @@ export function UserProfile(p: { id: string; targetUserId?: string; botUserId?: 
   const toggleBlock = () => call('block', { user: p.username, on: !isBlocked }).then(() => { setBlocked(!isBlocked); setMenu(false); }, () => {});
   const [view, setView] = useState(false);
   const media = /\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i, voice = /\.(weba|ogg|mp3|m4a|wav)$/i;
-  const items = p.msgs.filter(m => tab === 'gifs' ? m.file_id && /\.gif$/i.test(m.file_name!) : tab === 'links' ? /https?:\/\//.test(m.body) : m.file_id && (
+  const sourceMessages = p.mediaUserId ? profileMsgs : p.msgs;
+  const items = sourceMessages.filter(m => tab === 'gifs' ? m.file_id && /\.gif$/i.test(m.file_name!) : tab === 'links' ? /https?:\/\//.test(m.body) : m.file_id && (
     tab === 'media' ? media.test(m.file_name!) : tab === 'voice' ? voice.test(m.file_name!) : !media.test(m.file_name!) && !voice.test(m.file_name!)));
   const share = () => copy(p.username ? '@' + p.username : p.name);
   return (
@@ -153,7 +183,7 @@ export function UserProfile(p: { id: string; targetUserId?: string; botUserId?: 
       {p.children && <div className="card info">{p.children}</div>}
       <div className="seg">{[['media', tr('رسانه')], ['files', tr('فایل')], ['links', tr('لینک')], ['gifs', tr('گیف')], ...(p.groups ? [['groups', tr('گروه‌ها')]] : []), ['voice', tr('صدا')]].map(([k, t]) =>
         <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t}</button>)}</div>
-      {tab === 'groups' ? <div className="card">{p.groups!.map(g => <button className="row" key={g.id} onClick={() => p.open!(g.id)}>{g.name}</button>)}</div> : items.length === 0 ? <p className="note">{tr('هنوز چیزی اینجا نیست')}</p> :
+      {tab === 'groups' ? <div className="card">{p.groups!.map(g => <button className="row" key={g.id} onClick={() => p.open!(g.id)}>{g.name}</button>)}</div> : mediaLoading && items.length === 0 ? <p className="note">{tr('در حال بارگذاری…')}</p> : items.length === 0 ? <p className="note">{tr('هنوز چیزی اینجا نیست')}</p> :
         <div className={tab === 'media' ? 'grid' : 'card info-card'}>{items.map(m => <div key={m.id}>{m.file_id ? <Attachment id={m.id} name={m.file_name!} /> : <p dir="auto">{m.body}</p>}</div>)}</div>}
     </div>
   );
@@ -224,13 +254,13 @@ export default function Pages(p: Props) {
   if (p.page === 'contacts') return (
     <div className="page"><h2>{tr('مخاطبین')}</h2>
       <div className="card">
-        <Row icon={<Users />} color="#fff" title={tr('گروه تازه')} sub={tr('ساخت گروه')} on={() => p.make('group')} />
-        <Row icon={<Megaphone />} color="#fff" title={tr('کانال تازه')} sub={tr('ساخت کانال')} on={() => p.make('channel')} />
-        <Row icon={<UserPlus />} color="#fff" title={tr('پیام به نام کاربری')} sub={tr('گفتگوی خصوصی')} on={() => ask(tr('نام کاربری'), '').then(u => u && p.start(u.trim().toLowerCase()))} />
-        <Row icon={<Link />} color="#fff" title={tr('پیوستن به کانال')} sub={tr('با کد یا لینک')} on={() => p.make('join')} />
-        <Row icon={<Bookmark />} color="#fff" title={tr('پیام‌های ذخیره‌شده')} sub={tr('یادداشت برای خودتان')} on={() => p.make('saved')} />
+        <Row icon={<Users />} color="#080808" title={tr('گروه تازه')} sub={tr('ساخت گروه')} on={() => p.make('group')} />
+        <Row icon={<Megaphone />} color="#080808" title={tr('کانال تازه')} sub={tr('ساخت کانال')} on={() => p.make('channel')} />
+        <Row icon={<UserPlus />} color="#080808" title={tr('پیام به نام کاربری')} sub={tr('گفتگوی خصوصی')} on={() => ask(tr('نام کاربری'), '').then(u => u && p.start(u.trim().toLowerCase()))} />
+        <Row icon={<Link />} color="#080808" title={tr('پیوستن به کانال')} sub={tr('با کد یا لینک')} on={() => p.make('join')} />
+        <Row icon={<Bookmark />} color="#080808" title={tr('پیام‌های ذخیره‌شده')} sub={tr('یادداشت برای خودتان')} on={() => p.make('saved')} />
       </div>
-      {publics.length > 0 && <div className="card">{publics.map(c => <Row key={c.id} icon={<Megaphone />} color="#fff" title={c.title} sub={tr('کانال عمومی')} on={() => p.join(c.id)} />)}</div>}
+      {publics.length > 0 && <div className="card">{publics.map(c => <Row key={c.id} icon={<Megaphone />} color="#080808" title={c.title} sub={tr('کانال عمومی')} on={() => p.join(c.id)} />)}</div>}
       <div className="card">{p.contacts.length === 0 && <p className="note">{tr('با ساختن گفتگوی خصوصی، مخاطب اینجا دیده می‌شود.')}</p>}
         {p.contacts.map(c => <button className="row" key={c.username} onClick={c.open}>{c.pic}<span><b>{c.name}</b></span></button>)}</div>
     </div>
@@ -242,15 +272,15 @@ export default function Pages(p: Props) {
   const picker = <input type="file" accept="image/*" hidden onChange={e => { photo(e.target.files?.[0]); e.target.value = ''; }} />;
   const bannerPicker = <input type="file" accept="image/*" hidden onChange={e => { setBanner(e.target.files?.[0]); e.target.value = ''; }} />;
   const rows: [string, ReactNode, string, string, string][] = [
-    ['account', <User />, '#fff', tr('حساب'), tr('نام کاربری، نام و بیو')],
-    ['chat', <MessageCircle />, '#fff', tr('تنظیمات گفتگو'), tr('تم و اندازه متن')],
-    ['privacy', <Lock />, '#fff', tr('حریم خصوصی و امنیت'), tr('آخرین بازدید و رمز')],
-    ['notify', <Bell />, '#fff', tr('اعلان‌ها'), tr('صدای پیام')],
-    ['data', <Database />, '#fff', tr('داده و حافظه'), tr('دانلود رسانه')],
-    ['folders', <Folder />, '#fff', tr('پوشه‌های گفتگو'), tr('تب‌های لیست')],
-    ['devices', <Laptop />, '#fff', tr('دستگاه‌ها'), `${devices} ${tr('نشست فعال')}`]];
+    ['account', <User />, '#080808', tr('حساب'), tr('نام کاربری، نام و بیو')],
+    ['chat', <MessageCircle />, '#080808', tr('تنظیمات گفتگو'), tr('تم و اندازه متن')],
+    ['privacy', <Lock />, '#080808', tr('حریم خصوصی و امنیت'), tr('آخرین بازدید و رمز')],
+    ['notify', <Bell />, '#080808', tr('اعلان‌ها'), tr('صدای پیام')],
+    ['data', <Database />, '#080808', tr('داده و حافظه'), tr('دانلود رسانه')],
+    ['folders', <Folder />, '#080808', tr('پوشه‌های گفتگو'), tr('تب‌های لیست')],
+    ['devices', <Laptop />, '#080808', tr('دستگاه‌ها'), `${devices} ${tr('نشست فعال')}`]];
 
-  rows.push(['language', <Globe />, '#fff', tr('زبان'), lang === 'en' ? 'English' : 'فارسی']);
+  rows.push(['language', <Globe />, '#080808', tr('زبان'), lang === 'en' ? 'English' : 'فارسی']);
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

@@ -103,16 +103,38 @@ function Auth() {
   );
 }
 
+declare global {
+  interface Window { __PAYAM_SPLASH_STARTED__?: number }
+}
+
 function App() {
   const [me, setMe] = useState('');
+  const [checkingSession, setCheckingSession] = useState(() => !!localStorage.getItem('dg'));
   useEffect(() => {
-    socket.on('me', setMe);
+    socket.on('me', (id: string) => { setMe(id); setCheckingSession(false); });
     socket.on('disconnect', reason => { if (reason === 'io server disconnect') socket.connect(); });
-    socket.on('connect_error', e => { if (e.message === 'unauthorized') { localStorage.removeItem('dg'); setMe(''); } });
+    socket.on('connect_error', e => {
+      if (e.message === 'unauthorized') localStorage.removeItem('dg');
+      setCheckingSession(false);
+      if (e.message === 'unauthorized') setMe('');
+    });
     if (localStorage.getItem('dg')) socket.connect();
     return () => { socket.off(); };
   }, []);
-  return me ? <Chat key={me} me={me} /> : <Auth />;
+  useEffect(() => {
+    const splash = document.getElementById('payam-splash');
+    if (!splash) return;
+    const started = window.__PAYAM_SPLASH_STARTED__ || Date.now();
+    const remaining = Math.max(0, 1150 - (Date.now() - started));
+    const timer = window.setTimeout(() => {
+      splash.classList.add('hide');
+      window.setTimeout(() => splash.remove(), 320);
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (me) return <Chat key={me} me={me} />;
+  if (checkingSession) return <div className="payam-startup"><b>پیام</b><span>در حال آماده‌سازی گفتگوها…</span></div>;
+  return <Auth />;
 }
 navigator.serviceWorker?.register('/sw.js').catch(() => {});
 createRoot(document.getElementById('root')!).render(<><App /><InstallApp /><Dialog /></>);

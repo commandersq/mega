@@ -27,6 +27,7 @@ async function getToken() {
     request.onerror = () => { db.close(); reject(request.error); };
   });
 }
+const PAYAM_WORKER_VERSION = 'payam-2026-12-28-2';
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 self.addEventListener('message', event => {
@@ -42,11 +43,11 @@ self.addEventListener('push', event => {
     const visible = windows.some(client => client.visibilityState === 'visible' && client.focused);
     if (visible) return;
     const chatId = String(payload.data?.chatId || '');
-    await self.registration.showNotification(payload.title || 'دارکنایت گپ', {
+    await self.registration.showNotification(payload.title || 'پیام ● Payam Messenger', {
       body: String(payload.body || 'پیام جدید دریافت شد'),
       icon: payload.icon || '/icon.svg',
       badge: payload.badge || '/icon.svg',
-      tag: payload.tag || 'darkgap-message',
+      tag: payload.tag || 'payam-message',
       renotify: true,
       data: { chatId },
       actions: [{ action: 'read', title: 'علامت‌گذاری به‌عنوان خوانده' }],

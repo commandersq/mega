@@ -14,9 +14,9 @@ export function Attach({ close, send }: { close: () => void; send: (f: File[], c
       {files.length > 0 && <div className="previews">{files.map((f, i) => <button key={i} onClick={() => setFiles(files.filter((_, x) => x !== i))}>
         {f.type.startsWith('image') ? <img src={urls[i]} alt={f.name} /> : f.type.startsWith('video') ? <video src={urls[i]} /> : <span>{f.name}</span>}<X size={16} /></button>)}</div>}
       <div className="kinds">
-        {pick(<Image />, '#e8447a', tr('گالری'), 'image/*,video/*')}
-        {pick(<FileIcon />, '#f5a524', tr('فایل'))}
-        {pick(<Music />, '#3b9cf2', tr('موسیقی'), 'audio/*')}
+        {pick(<Image />, '#080808', tr('گالری'), 'image/*,video/*')}
+        {pick(<FileIcon />, '#080808', tr('فایل'))}
+        {pick(<Music />, '#080808', tr('موسیقی'), 'audio/*')}
       </div>
       {files.length > 0 && <form className="send" onSubmit={e => { e.preventDefault(); send(files, caption.trim()); close(); }}>
         <input className="pill" value={caption} onChange={e => setCaption(e.target.value)} placeholder={tr('توضیح')} maxLength={4000} dir="auto" />

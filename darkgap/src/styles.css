@@ -323,3 +323,17 @@ nav{animation:tabin .28s ease-out}
   .profile-banner-user .profile-avatar,.profile-banner-user .profile-avatar>div{width:78px;height:78px}
   .profile-banner-user .profile-names h2{font-size:17px}
 }
+
+/* Payam monochrome controls and startup */
+:root{--button-bg:#050505;--button-fg:#fff;--text:var(--fg)}
+:root[data-theme=light]{--button-bg:#111;--button-fg:#fff;--text:var(--fg)}
+.primary,.fab,.go{background:var(--button-bg)!important;color:var(--button-fg)!important;border:1px solid #ffffff26}
+.row.on{background:var(--button-bg)!important;color:var(--button-fg)!important}
+.row.on small,.row.on time{color:var(--button-fg)!important;opacity:.82}
+.tile{background:var(--button-bg)!important;color:var(--button-fg)!important}
+.kinds i,.pick,.found .av,.letter,.photo img,.photo i{background:var(--button-bg)!important;color:var(--button-fg)!important}
+.audiocard>button{background:var(--button-bg)!important;color:var(--button-fg)!important;border:1px solid #ffffff25}
+.fx-button,.fx-pill{display:inline-grid;place-items:center;min-width:34px;height:30px;padding:0 8px;border:1px solid #ffffff35;border-radius:9px;background:var(--button-bg);color:var(--button-fg);font-size:11px;font-weight:900;letter-spacing:.2px}
+.primary:disabled,.go:disabled{opacity:.55}
+.payam-startup{height:100%;min-height:100dvh;display:grid;align-content:center;justify-items:center;gap:12px;background:#050505;color:#fff}
+.payam-startup b{font-size:26px}.payam-startup span{font-size:13px;color:#b9b9b9}

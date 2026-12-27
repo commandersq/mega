@@ -149,7 +149,7 @@ const notify = async (chat, sender = null, isMessage = false, preview = '') => {
     actions: [{ action: 'read', title: 'علامت‌گذاری به‌عنوان خوانده' }]
   };
   for (const member of members) {
-    io.to(member.user_id).emit('changed');
+    io.to(member.user_id).emit('room-changed', { chat: String(chat), messages: !!isMessage });
     if (isMessage && member.user_id !== sender) {
       // External Push providers must never delay the message acknowledgement.
       void pushToUser(member.user_id, payload).catch(error =>
@@ -168,7 +168,8 @@ const add = async (me, a, file, clientNonce = null) => {
     [a.chat, me, a.body, a.reply || null, file, file ? a.name : null, a.album || null, a.size ?? null, a.duration ?? null, clientNonce]);
   if (!inserted) return false;
   await q('update members set closed=false where chat_id=$1', [a.chat]);
-  await notify(a.chat, me, true, a.body);
+  void notify(a.chat, me, true, a.body).catch(error =>
+    console.error('Message notification failed:', error?.message || error));
   return true;
 };
 
@@ -209,6 +210,14 @@ const wipe = async chat => {
   for (const m of members) io.to(m.user_id).emit('changed');
 };
 
+const roomsFor = async (me, onlyChat = null) => (await q(`select c.id,c.created_at,c.kind,c.title,c.about,c.avatar,c.locked,(select archived from members where chat_id=c.id and user_id=$1) archived,(select closed from members where chat_id=c.id and user_id=$1) closed,c.pinned,(select body from messages where id=c.pinned) pinned_body,c.public,c.link,(select json_agg(json_build_object('user_id',u.id,'role',m.role,'muted',m.muted,'bot',u.bot,'monthly',case when u.bot then (select count(distinct x.user_id) from members x join members b on b.chat_id=x.chat_id and b.user_id=u.id join chats d on d.id=x.chat_id and d.kind='dm' where x.user_id<>u.id and exists(select 1 from sessions z where z.user_id=x.user_id and z.active>now()-interval '30 days')) end,'denied',m.denied,'read_at',m.read_at,'seen',u.seen,'hide',u.hide,'presence_mode',u.presence_mode,'banner',u.banner,'i_blocked',exists(select 1 from blocks bl where bl.user_id=$1 and bl.blocked=u.id),'blocked_me',exists(select 1 from blocks bl where bl.user_id=u.id and bl.blocked=$1),'profiles',json_build_object('username',u.username,'display',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then 'اکانت بن‌شده' else u.display end,'bio',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.bio end,'avatar',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.avatar end,'verified',u.verified,'hide',u.hide,'presence_mode',u.presence_mode,'banned',exists(select 1 from user_bans ub where ub.user_id=u.id))))
+    from members m join users u on u.id=m.user_id where m.chat_id=c.id) members,
+    (select json_build_object('body',body,'at',created_at) from messages where chat_id=c.id and created_at>(select gone from members where chat_id=messages.chat_id and user_id=$1) and not exists(select 1 from hidden h where h.message_id=messages.id and h.user_id=$1) order by created_at desc limit 1) last,
+    (select count(*)::int from messages x join members me on me.chat_id=x.chat_id and me.user_id=$1 where x.chat_id=c.id and x.sender<>$1 and x.created_at>me.read_at) unread
+    from chats c where exists(select 1 from members where chat_id=c.id and user_id=$1)
+      and ($2::uuid is null or c.id=$2)
+    order by coalesce((select max(created_at) from messages where chat_id=c.id),c.created_at) desc`, [me, onlyChat])).map(r => ({ ...r, count: r.members.length, members: r.members.filter(m => r.kind !== 'channel' || m.role !== 'member' || m.user_id === me || r.members.some(x => x.user_id === me && x.role !== 'member')).map(m => ({ ...m, seen: m.hide ? null : m.seen, online: !m.hide && m.presence_mode !== 'offline' && io.sockets.adapter.rooms.has(m.user_id) })) }));
+
 const api = {
   sessions: async (me, a, s) => (await q('select id,ua,ip,created,active from sessions where user_id=$1 and expires>now() order by active desc', [me])).map(x => ({ ...x, current: x.id === s.data.sid })),
   async endSession(me, { id }) {
@@ -224,12 +233,8 @@ const api = {
     if ((await role(chat, me)).role === 'member') throw new Bad('مجاز نیست');
     return q('select l.id,l.action,l.at,a.username actor,t.username target from audit l join users a on a.id=l.actor left join users t on t.id=l.target where chat_id=$1 order by l.at desc limit 50', [chat]);
   },
-  rooms: async me => (await q(`select c.id,c.kind,c.title,c.about,c.avatar,c.locked,(select archived from members where chat_id=c.id and user_id=$1) archived,(select closed from members where chat_id=c.id and user_id=$1) closed,c.pinned,(select body from messages where id=c.pinned) pinned_body,c.public,c.link,(select json_agg(json_build_object('user_id',u.id,'role',m.role,'muted',m.muted,'bot',u.bot,'monthly',case when u.bot then (select count(distinct x.user_id) from members x join members b on b.chat_id=x.chat_id and b.user_id=u.id join chats d on d.id=x.chat_id and d.kind='dm' where x.user_id<>u.id and exists(select 1 from sessions z where z.user_id=x.user_id and z.active>now()-interval '30 days')) end,'denied',m.denied,'read_at',m.read_at,'seen',u.seen,'hide',u.hide,'presence_mode',u.presence_mode,'banner',u.banner,'i_blocked',exists(select 1 from blocks bl where bl.user_id=$1 and bl.blocked=u.id),'blocked_me',exists(select 1 from blocks bl where bl.user_id=u.id and bl.blocked=$1),'profiles',json_build_object('username',u.username,'display',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then 'اکانت بن‌شده' else u.display end,'bio',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.bio end,'avatar',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.avatar end,'verified',u.verified,'hide',u.hide,'presence_mode',u.presence_mode,'banned',exists(select 1 from user_bans ub where ub.user_id=u.id))))
-    from members m join users u on u.id=m.user_id where m.chat_id=c.id) members,
-    (select json_build_object('body',body,'at',created_at) from messages where chat_id=c.id and created_at>(select gone from members where chat_id=messages.chat_id and user_id=$1) and not exists(select 1 from hidden h where h.message_id=messages.id and h.user_id=$1) order by created_at desc limit 1) last,
-    (select count(*)::int from messages x join members me on me.chat_id=x.chat_id and me.user_id=$1 where x.chat_id=c.id and x.sender<>$1 and x.created_at>me.read_at) unread
-    from chats c where exists(select 1 from members where chat_id=c.id and user_id=$1)
-    order by coalesce((select max(created_at) from messages where chat_id=c.id),c.created_at) desc`, [me])).map(r => ({ ...r, count: r.members.length, members: r.members.filter(m => r.kind !== 'channel' || m.role !== 'member' || m.user_id === me || r.members.some(x => x.user_id === me && x.role !== 'member')).map(m => ({ ...m, seen: m.hide ? null : m.seen, online: !m.hide && m.presence_mode !== 'offline' && io.sockets.adapter.rooms.has(m.user_id) })) })),
+  rooms: async me => roomsFor(me),
+  room: async (me, { chat }) => (await roomsFor(me, chat))[0] || null,
   me: async me => (await q('select username,display,bio,avatar,hide,verified,banner,birthday,presence_mode from users where id=$1', [me]))[0],
   async profile(me, data) {
     const updates = [], values = [];
@@ -322,18 +327,23 @@ const api = {
     if (u) {
       const pair = [me, u.id].sort().join(',');
       const [dm] = await q("select id from chats where kind='dm' and pair=$1", [pair]);
-      const messages = dm ? await q(`select id,body,file_id,file_name from messages
-        where chat_id=$1 and created_at>(select gone from members where chat_id=$1 and user_id=$2)
-          and not exists(select 1 from hidden where user_id=$2 and message_id=messages.id)
-        order by created_at desc limit 200`, [dm.id,me]) : [];
       const online = !u.hide && u.presence_mode !== 'offline' && io.sockets.adapter.rooms.has(u.id);
-      return { type:'user', ...u, dm:dm?.id || null, messages:messages.reverse(), online, seen:u.hide ? null : u.seen };
+      return { type:'user', ...u, dm:dm?.id || null, online, seen:u.hide ? null : u.seen };
     }
     const [chat] = await q(`select id,kind,title,about,avatar,
         (select count(*)::int from members where chat_id=chats.id) count,
         exists(select 1 from members where chat_id=chats.id and user_id=$2) as member
       from chats where (public and link=$1) or (kind in ('group','channel') and id::text=$1)`, [name,me]);
     return chat ? { type: 'chat', ...chat } : null;
+  },
+  async userMedia(me, { userId }) {
+    const pair = [me, String(userId || '')].sort().join(',');
+    const [dm] = await q("select id from chats where kind='dm' and pair=$1 and exists(select 1 from members where chat_id=chats.id and user_id=$2)", [pair, me]);
+    if (!dm) return [];
+    return (await q(`select id,body,file_id,file_name from messages
+      where chat_id=$1 and created_at>(select gone from members where chat_id=$1 and user_id=$2)
+        and not exists(select 1 from hidden where user_id=$2 and message_id=messages.id)
+      order by created_at desc limit 200`, [dm.id, me])).reverse();
   },
   async myGifs(me) {
     return q('select file_id,file_name from saved_gifs where owner=$1 order by created_at desc', [me]);
@@ -720,8 +730,10 @@ const api = {
   async logout(me, a, s) { await q('delete from sessions where token=$1', [s.data.token]); setTimeout(() => s.disconnect(), 100); },
 };
 
-const presence = async me => {
-  for (const m of await q('select distinct user_id from members where chat_id in (select chat_id from members where user_id=$1)', [me])) io.to(m.user_id).emit('changed');
+const presence = async (me, online, seen = null) => {
+  for (const m of await q('select distinct user_id from members where chat_id in (select chat_id from members where user_id=$1)', [me])) {
+    io.to(m.user_id).emit('presence', { userId: me, online, seen });
+  }
 };
 const hits = new Map();
 setInterval(() => hits.clear(), 60000);
@@ -730,15 +742,20 @@ io.on('connection', s => {
   ensureSaved(s.data.me).then(() => official(q, s.data.me)).then(() => s.emit('changed')).catch(e => console.error(e.message));
   s.on('disconnect', async () => {
     try {
-      if (!io.sockets.adapter.rooms.has(s.data.me)) await q('update users set seen=now() where id=$1', [s.data.me]);
-      await presence(s.data.me);
+      const stillOnline = io.sockets.adapter.rooms.has(s.data.me);
+      let seen = null;
+      if (!stillOnline) {
+        const [updated] = await q('update users set seen=now() where id=$1 returning seen', [s.data.me]);
+        seen = updated?.seen || null;
+      }
+      await presence(s.data.me, stillOnline, seen);
     } catch (e) { console.error(e.message); }
   });
-  s.join(s.data.me); s.emit('me', s.data.me); presence(s.data.me).catch(e => console.error(e.message));
+  s.join(s.data.me); s.emit('me', s.data.me); presence(s.data.me, true, null).catch(e => console.error(e.message));
   for (const [name, fn] of Object.entries(api)) s.on(name, async (args, ack) => {
     if (typeof ack !== 'function') return;
     try {
-      const read = ['rooms', 'msgs', 'link', 'read', 'typing', 'me', 'blocked', 'blockStatus', 'isOwner', 'resolve', 'tracks', 'photos', 'myGifs', 'gifLink', 'pushKey'].includes(name);
+      const read = ['rooms', 'room', 'msgs', 'link', 'read', 'typing', 'me', 'blocked', 'blockStatus', 'isOwner', 'resolve', 'userMedia', 'tracks', 'photos', 'myGifs', 'gifLink', 'pushKey'].includes(name);
       const key = s.data.me + (read ? 'r' : ''), n = (hits.get(key) || 0) + 1; hits.set(key, n);
       if (n > (read ? 1500 : 150)) throw new Bad('تلاش زیاد؛ یک دقیقه صبر کنید');
       if (!(await q('update sessions set active=now() where token=$1 and expires>now() returning 1', [s.data.token])).length) return s.disconnect(true);

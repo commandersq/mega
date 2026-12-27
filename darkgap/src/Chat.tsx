@@ -18,7 +18,7 @@ import Attachment from './File';
 import Pages, { UserProfile, pref, presenceLabel } from './Pages';
 import { MessageCircle, Users, Settings, CircleUser, Search, Paperclip, Mic, Square, SendHorizontal, Check, ArrowRight, PenLine, ArrowUp, ChevronDown, ChevronUp, Reply, Copy, Forward, Pin, Trash2, Pencil, CheckCheck, X } from 'lucide-react';
 
-type Room = { id: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; hide: boolean; i_blocked: boolean; blocked_me: boolean; presence_mode: 'online' | 'offline' | 'dnd'; banner: string | null; online: boolean; bot: boolean; monthly: number | null; denied: string[]; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean; hide: boolean; presence_mode: 'online' | 'offline' | 'dnd' } }[] };
+type Room = { id: string; created_at: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; hide: boolean; i_blocked: boolean; blocked_me: boolean; presence_mode: 'online' | 'offline' | 'dnd'; banner: string | null; online: boolean; bot: boolean; monthly: number | null; denied: string[]; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean; hide: boolean; presence_mode: 'online' | 'offline' | 'dnd' } }[] };
 type Msg = { id: string; sender: string; body: string; created_at: string; edited_at: string | null; reply_to: string | null; buttons: [string, string][][] | null; file_id: string | null; album: string | null; size: number | null; duration: number | null; file_name: string | null; reactions: Record<string, string>; forwarded: string | null };
 
 const emojis = raw.trim().split(/\s+/);
@@ -93,6 +93,16 @@ export default function Chat({ me }: { me: string }) {
 
   const fail = (e: Error) => setError(e.message);
   const loadRooms = useCallback(async () => { await call<Room[]>('rooms').then(list => { for (const r of list) for (const m of r.members) if (m.bot) bots.add(m.profiles.username); setRooms(list); }, fail); }, []);
+  const loadRoom = useCallback(async (id: string) => {
+    if (!id) return;
+    try {
+      const updated = await call<Room | null>('room', { chat: id });
+      if (!updated) { setRooms(old => old.filter(r => r.id !== id)); return; }
+      for (const member of updated.members) if (member.bot) bots.add(member.profiles.username);
+      setRooms(old => [updated, ...old.filter(r => r.id !== id)].sort((a, b) =>
+        Date.parse(b.last?.at || b.created_at) - Date.parse(a.last?.at || a.created_at)));
+    } catch (e) { fail(e as Error); }
+  }, []);
   const loadMsgs = useCallback(async () => {
     const id = current.current;
     if (id) await call<Msg[]>('msgs', { chat: id }).then(d => {
@@ -122,14 +132,32 @@ export default function Chat({ me }: { me: string }) {
     let timer = 0;
     // چند رویداد پشت سر هم فقط یک بار بارگذاری می‌شوند
     const load = () => { clearTimeout(timer); timer = window.setTimeout(() => { loadRooms(); loadMsgs(); }, 45); };
+    const onRoomChanged = (event: { chat: string; messages?: boolean }) => {
+      if (!event?.chat) return;
+      loadRoom(event.chat);
+      if (event.messages && event.chat === current.current) loadMsgs();
+    };
+    const onPresence = (event: { userId: string; online: boolean; seen?: string | null }) => {
+      if (!event?.userId) return;
+      setRooms(old => old.map(r => ({ ...r, members: r.members.map(m => m.user_id !== event.userId ? m : ({
+        ...m,
+        online: !m.hide && m.presence_mode !== 'offline' && event.online,
+        seen: m.hide ? null : event.seen ?? m.seen
+      })) })));
+    };
     const wake = () => { if (!document.hidden) { if (!socket.connected) socket.connect(); load(); } };
     const up = () => { setOnline(true); load(); }, down = () => setOnline(false);
     load();
-    socket.on('changed', load).on('connect', up).on('disconnect', down);
+    socket.on('changed', load).on('room-changed', onRoomChanged).on('presence', onPresence).on('connect', up).on('disconnect', down);
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
-    return () => { clearTimeout(timer); socket.off('changed', load).off('connect', up).off('disconnect', down); document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake); };
-  }, [loadRooms, loadMsgs]);
+    return () => {
+      clearTimeout(timer);
+      socket.off('changed', load).off('room-changed', onRoomChanged).off('presence', onPresence).off('connect', up).off('disconnect', down);
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
+    };
+  }, [loadRooms, loadRoom, loadMsgs]);
   useEffect(() => { setMsgs([]); setEditing(''); setText(''); setReply(null); setQuery(''); setSel(''); setPicked([]); setInfo(false); setFinding(false); loadMsgs(); }, [active, loadMsgs]);
   useEffect(() => { end.current?.scrollIntoView(); }, [msgs.length, !!pending]);
 
@@ -346,7 +374,7 @@ export default function Chat({ me }: { me: string }) {
             pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio}
             verified={other?.profiles.verified} banned={other?.profiles.banned} bot={other?.bot}
             canManagePhotos={!!room && (room.kind === 'group' || room.kind === 'channel') && room.members.some(m => m.user_id === me && m.role === 'owner')}
-            msgs={msgs} close={() => setInfo(false)}>
+            msgs={msgs} blocked={other?.i_blocked} close={() => setInfo(false)}>
             {room.kind === 'group' || room.kind === 'channel' ? <Group room={room} me={me} edit={() => setMaker('edit')} profile={setMention} /> : null}
           </UserProfile>}
           {room.pinned && <div className="pinned">
@@ -405,7 +433,7 @@ export default function Chat({ me }: { me: string }) {
                 <div className="menu">
                   {m.sender === me && room.kind !== 'saved' && <p><CheckCheck size={18} />{room.members.some(x => x.user_id !== me && new Date(x.read_at) >= new Date(m.created_at)) ? tr('خوانده شد') : tr('ارسال شد')}</p>}
                   {!channelReadOnly && <button onClick={() => { setReply(m); setSel(''); }}><Reply />{tr('پاسخ')}</button>}
-                  {m.file_id && /\.gif$/i.test(m.file_name || '') && <button onClick={() => call<{added:boolean}>('saveGif', { id: m.id }).then(r => { setError(tr(r.added ? 'گیف به فهرست اضافه شد' : 'این گیف از قبل ذخیره شده')); setSel(''); }, fail)}><span>FX</span>{tr('افزودن گیف')}</button>}
+                  {m.file_id && /\.gif$/i.test(m.file_name || '') && <button onClick={() => call<{added:boolean}>('saveGif', { id: m.id }).then(r => { setError(tr(r.added ? 'گیف به فهرست اضافه شد' : 'این گیف از قبل ذخیره شده')); setSel(''); }, fail)}><span className="fx-pill">FX</span>{tr('افزودن گیف')}</button>}
                   <button onClick={() => copy(m.body)}><Copy />{tr('کپی')}</button>
                   {m.sender === me && !m.file_id && !m.forwarded && <button onClick={() => { setEditing(m.id); setText(m.body); }}><Pencil />{tr('ویرایش')}</button>}
                   <button onClick={() => { setFwd([m.id]); setActive(''); }}><Forward />{tr('فوروارد')}</button>
