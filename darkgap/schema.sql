@@ -41,6 +41,8 @@ end $$;
 drop trigger if exists quota on files;
 create trigger quota before insert on files for each row execute function check_quota();
 alter table users add column if not exists bot boolean not null default false;
+alter table users add column if not exists verified boolean not null default false;
+create table if not exists user_bans(user_id uuid primary key references users on delete cascade, banned_by uuid references users, banned_at timestamptz not null default now());
 create table if not exists welcomed(user_id uuid primary key references users on delete cascade, at timestamptz default now());
 alter table messages add column if not exists buttons jsonb;
 create table if not exists bot_state(user_id uuid primary key references users on delete cascade, state text not null);
