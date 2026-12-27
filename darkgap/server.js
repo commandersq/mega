@@ -13,7 +13,9 @@ import { readFile, writeFile, unlink, mkdir } from 'fs/promises';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'fs';
 
-const db = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgresql://localhost/darkgap' });
+const darkgapDatabaseUrl = process.env.DARKGAP_DATABASE_URL;
+if (!darkgapDatabaseUrl) throw new Error('DARKGAP_DATABASE_URL is required; refusing to use the Mega Bot database.');
+const db = new pg.Pool({ connectionString: darkgapDatabaseUrl });
 await db.query(readFileSync('schema.sql', 'utf8'));
 await mkdir('uploads', { recursive: true });
 const q = async (sql, v) => (await db.query(sql, v)).rows;
