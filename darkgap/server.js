@@ -542,8 +542,12 @@ const api = {
     await join(code, me); await notify(code); return code;
   },
   async send(me, a) {
-    await add(me, { chat: a.chat, body: a.body, reply: a.reply }, null);
-    for (const c of await onText(q, me, a.chat, a.body, a.reply)) await notify(c);
+    const body = String(a.body || '').trim();
+    if (!body || body.length > 4000) throw new Bad('متن پیام باید بین ۱ تا ۴۰۰۰ نویسه باشد');
+    const inserted = await add(me, { chat:a.chat, body, reply:a.reply }, null, a.clientNonce || null);
+    if (!inserted) return { duplicate:true };
+    for (const c of await onText(q, me, a.chat, body, a.reply)) await notify(c);
+    return { sent:true };
   },
   async botAction(me, { id, action }) {
     for (const c of await onButton(q, me, id, String(action))) await notify(c);
@@ -567,10 +571,12 @@ const api = {
     io.emit('changed');
     return { verified: (await q('select verified from users where id=$1', [target.id]))[0].verified, banned: (await q('select 1 from user_bans where user_id=$1', [target.id])).length > 0 };
   },
-  async botEdit(me, { target = BOT, name, bio, avatar, username }) {
+  async botEdit(me, { target = BOT, targetId, name, bio, avatar, username }) {
     if (!(await api.isOwner(me))) throw new Bad('مجاز نیست');
     const botName = String(target || BOT).replace(/^@/, '').toLowerCase();
-    const [bot] = await q('select id,username from users where username=$1 and bot', [botName]);
+    const [bot] = targetId
+      ? await q('select id,username from users where id=$1 and bot', [targetId])
+      : await q('select id,username from users where username=$1 and bot', [botName]);
     if (!bot) throw new Bad('حساب ربات پیدا نشد');
     if (name !== undefined) await q('update users set display=$2 where id=$1', [bot.id, String(name).trim().slice(0, 40) || 'DarkKnight Studio']);
     if (bio !== undefined) await q('update users set bio=$2 where id=$1', [bot.id, String(bio).trim().slice(0, 140)]);
@@ -580,16 +586,46 @@ const api = {
       await q('update users set username=$2 where id=$1', [bot.id, u]);
     }
     if (avatar !== undefined) {
-      if (avatar !== null && (typeof avatar !== 'string' || avatar.length > 150000 || !avatar.startsWith('data:image/jpeg;base64,'))) throw new Bad('عکس نامعتبر است');
+      if (avatar !== null && (typeof avatar !== 'string' || avatar.length > 150000 || !/^data:image\/(jpeg|gif|webp|png);base64,/.test(avatar))) throw new Bad('عکس نامعتبر است');
       await q('update users set avatar=$2 where id=$1', [bot.id, avatar]);
-      if (avatar) await q('insert into photos(owner,data) values($1,$2)', [bot.id, avatar]);
+      if (avatar === null) await q('delete from photos where owner=$1', [bot.id]);
+      else await q('insert into photos(owner,data) select $1,$2 where not exists(select 1 from photos where owner=$1 and data=$2)', [bot.id, avatar]);
     }
     await presence(bot.id);
+  },
+  async adminProfileEdit(me, { targetId, name, bio, username }) {
+    if (!(await api.isOwner(me))) throw new Bad('مجاز نیست');
+    const [target] = await q('select id,username,bot from users where id=$1', [targetId]);
+    if (!target || target.bot || target.id === me || target.username === 'commander04') throw new Bad('این حساب قابل ویرایش نیست');
+    if (name !== undefined) await q('update users set display=$2 where id=$1', [target.id,String(name).trim().slice(0,40) || null]);
+    if (bio !== undefined) await q('update users set bio=$2 where id=$1', [target.id,String(bio).trim().slice(0,140) || null]);
+    if (username !== undefined) {
+      const next = String(username).replace(/^@/, '').trim().toLowerCase();
+      if (!/^[a-z0-9_]{3,24}$/.test(next) || RESERVED.includes(next) ||
+        (await q('select 1 from users where username=$1 and id<>$2 union all select 1 from chats where link=$1', [next,target.id])).length)
+        throw new Bad('این آیدی قابل استفاده نیست');
+      await q('update users set username=$2 where id=$1', [target.id,next]);
+    }
+    await presence(target.id);
+    io.emit('changed');
+    const [updated] = await q('select id,username,display,bio from users where id=$1', [target.id]);
+    return updated;
   },
   async block(me, { user, on }) {
     const [u] = await q('select id,bot from users where username=$1', [String(user)]);
     if (!u || u.bot || u.id === me) throw new Bad('مجاز نیست');
-    await q(on ? 'insert into blocks values($1,$2) on conflict do nothing' : 'delete from blocks where user_id=$1 and blocked=$2', [me, u.id]);
+    await q(on ? 'insert into blocks values($1,$2) on conflict do nothing' : 'delete from blocks where user_id=$1 and blocked=$2', [me,u.id]);
+    io.to(u.id).emit('changed');
+    io.to(me).emit('changed');
+    return api.blockStatus(me, { user });
+  },
+  blockStatus: async (me, { user }) => {
+    const [u] = await q('select id from users where username=$1', [String(user)]);
+    if (!u) return { iBlocked:false, blockedMe:false };
+    const [s] = await q(`select
+      exists(select 1 from blocks where user_id=$1 and blocked=$2) as "iBlocked",
+      exists(select 1 from blocks where user_id=$2 and blocked=$1) as "blockedMe"`, [me,u.id]);
+    return s;
   },
   blocked: async (me, { user }) => (await q('select 1 from blocks b join users u on u.id=b.blocked where b.user_id=$1 and u.username=$2', [me, String(user)])).length > 0,
   async attach(me, a) {
@@ -701,7 +737,7 @@ io.on('connection', s => {
   for (const [name, fn] of Object.entries(api)) s.on(name, async (args, ack) => {
     if (typeof ack !== 'function') return;
     try {
-      const read = ['rooms', 'msgs', 'link', 'read', 'typing', 'me', 'blocked', 'isOwner', 'tracks', 'photos', 'myGifs', 'gifLink', 'pushKey'].includes(name);
+      const read = ['rooms', 'msgs', 'link', 'read', 'typing', 'me', 'blocked', 'blockStatus', 'isOwner', 'resolve', 'tracks', 'photos', 'myGifs', 'gifLink', 'pushKey'].includes(name);
       const key = s.data.me + (read ? 'r' : ''), n = (hits.get(key) || 0) + 1; hits.set(key, n);
       if (n > (read ? 1500 : 150)) throw new Bad('تلاش زیاد؛ یک دقیقه صبر کنید');
       if (!(await q('update sessions set active=now() where token=$1 and expires>now() returning 1', [s.data.token])).length) return s.disconnect(true);
