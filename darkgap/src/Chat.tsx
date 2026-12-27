@@ -245,7 +245,7 @@ export default function Chat({ me }: { me: string }) {
     const m = r.members.find(x => x.user_id !== me)!;
     const tone = presenceTone({ online:m.online, hide:m.hide || m.i_blocked || m.blocked_me, presence_mode:m.presence_mode, banned:m.profiles.banned || m.i_blocked || m.blocked_me });
     return { username:m.profiles.username, name:name(r),
-      pic:{avatar(name(r),photo(r))},
+      pic:avatar(name(r),photo(r)),
       customStatus:m.custom_status, online:m.online, statusTone:tone, open:() => { setPage('chats'); pick(r.id); },
       status:m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : presenceLabel({online:m.online,hide:m.hide,presence_mode:m.presence_mode,seen:m.seen,banned:m.profiles.banned || m.i_blocked || m.blocked_me}) };
   });
