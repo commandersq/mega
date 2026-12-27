@@ -29,7 +29,8 @@ const Row = ({ icon, color, title, sub, on }: { icon: ReactNode; color: string; 
 
 export function UserProfile(p: { id: string; name: string; status: string; pic: ReactNode; username?: string; bio?: string | null;
   msgs: { id: string; body: string; file_id: string | null; file_name: string | null }[]; close: () => void; children?: ReactNode;
-  groups?: { id: string; name: string }[]; open?: (id: string) => void; message?: () => void }) {
+  groups?: { id: string; name: string }[]; open?: (id: string) => void; message?: () => void;
+  verified?: boolean; banned?: boolean }) {
   const [tab, setTab] = useState('media');
   const [muted, setMuted] = useState(list('muted').includes(p.id));
   const [menu, setMenu] = useState(false);
@@ -37,7 +38,13 @@ export function UserProfile(p: { id: string; name: string; status: string; pic: 
   useEffect(() => { if (p.username) call<boolean>('blocked', { user: p.username }).then(setBlocked, () => {}); }, [p.username]);
   const official = !!p.username && bots.has(p.username);
   const [boss, setBoss] = useState(false);
-  useEffect(() => { if (official) call<boolean>('isOwner').then(setBoss, () => {}); }, [official]);
+  useEffect(() => { call<boolean>('isOwner').then(setBoss, () => {}); }, []);
+  const [verified, setVerified] = useState(!!p.verified);
+  const [banned, setBanned] = useState(!!p.banned);
+  useEffect(() => { setVerified(!!p.verified); setBanned(!!p.banned); }, [p.verified, p.banned]);
+  const adminAction = (action: 'verify' | 'unverify' | 'ban' | 'unban') => call<{verified:boolean;banned:boolean}>('adminUser', { user: p.username, action }).then(result => {
+    setVerified(result.verified); setBanned(result.banned); setMenu(false); setBotError('');
+  }, e => setBotError(e.message));
   const [botError, setBotError] = useState('');
   const botEdit = (data: object) => call('botEdit', data).then(() => { setMenu(false); setBotError(''); }, e => setBotError(e.message));
   const botAsk = (field: string, label: string) => ask(tr(label), '').then(v => v !== null && v.trim() && botEdit({ [field]: v }));
@@ -52,23 +59,28 @@ export function UserProfile(p: { id: string; name: string; status: string; pic: 
       <div className="top"><button className="round" aria-label={tr('بازگشت')} onClick={p.close}><ArrowRight /></button>
         <button className="round" aria-label={tr('منو')} onClick={() => setMenu(!menu)}><MoreVertical /></button></div>
       {botError && <p role="alert">{tr(botError)}</p>}
+      {menu && boss && p.username && !official && <div className="card pop">
+        <button className="row" onClick={() => adminAction(verified ? 'unverify' : 'verify')}>{verified ? tr('گرفتن تیک آبی') : tr('دادن تیک آبی')}</button>
+        <button className="row danger" onClick={() => adminAction(banned ? 'unban' : 'ban')}>{banned ? tr('آنبن این اکانت') : tr('بن این اکانت')}</button>
+        <button className="row danger" onClick={toggleBlock}>{isBlocked ? tr('رفع مسدودی') : tr('مسدود کردن')}</button>
+      </div>}
       {menu && official && boss && <div className="card pop">
         <button className="row" onClick={() => botAsk('name', 'تنظیم نام')}>{tr('تنظیم نام')}</button>
         <button className="row" onClick={() => botAsk('bio', 'تنظیم بیو')}>{tr('تنظیم بیو')}</button>
         <label className="row">{tr('تنظیم پروفایل')}<input type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) shrink(f).then(avatar => botEdit({ avatar }), () => setBotError('عکس خوانده نشد')); }} /></label>
         <button className="row" onClick={() => botAsk('username', 'تنظیم آیدی')}>{tr('تنظیم آیدی')}</button>
       </div>}
-      {menu && !official && <div className="card pop">{p.username
+      {menu && !official && !boss && <div className="card pop">{p.username
         ? <button className="row danger" onClick={toggleBlock}>{isBlocked ? tr('رفع مسدودی') : tr('مسدود کردن')}</button>
         : <button className="row" onClick={share}><Share2 size={18} />{tr('اشتراک نام')}</button>}</div>}
       {view && <Photos owner={p.username ?? p.id} close={() => setView(false)} />}
-      <div className="hero big"><div onClick={() => setView(true)}>{p.pic}</div><h2>{p.name}<Badge user={p.username} /></h2><small>{p.status}</small></div>
+      <div className="hero big"><div onClick={() => setView(true)}>{p.pic}</div><h2>{p.name}<Badge user={p.username} verified={verified} /></h2><small>{p.status}</small></div>
       <div className="trio">
         <button onClick={p.message ?? p.close}><MessageCircle />{tr('پیام')}</button>
         <button onClick={() => { flip('muted', p.id); setMuted(!muted); }}>{muted ? <BellOff /> : <Bell />}{muted ? tr('با صدا') : tr('بی‌صدا')}</button>
         <button onClick={share}><Share2 />{tr('اشتراک')}</button>
       </div>
-      {p.username && <div className="card info-card"><b dir="auto">@{p.username}<Badge user={p.username} /></b><small>{tr('نام کاربری')}</small>{p.bio && <><b dir="auto">{p.bio}</b><small>{tr('بیو')}</small></>}</div>}
+      {p.username && <div className="card info-card"><b dir="auto">@{p.username}<Badge user={p.username} verified={verified} /></b><small>{tr('نام کاربری')}</small>{p.bio && <><b dir="auto">{p.bio}</b><small>{tr('بیو')}</small></>}</div>}
       {p.children && <div className="card info">{p.children}</div>}
       <div className="seg">{[['media', tr('رسانه')], ['files', tr('فایل')], ['links', tr('لینک')], ['gifs', tr('گیف')], ...(p.groups ? [['groups', tr('گروه‌ها')]] : []), ['voice', tr('صدا')]].map(([k, t]) =>
         <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t}</button>)}</div>
