@@ -49,7 +49,7 @@ export const presenceLabel = (p: PresenceInfo) => {
   return tr('خیلی وقت پیش');
 };
 export const presenceTone = (p: PresenceInfo) => {
-  if (p.hide) return 'none';
+  if (p.hide || p.banned) return 'none';
   if (p.presence_mode === 'dnd') return 'dnd';
   if (p.presence_mode === 'offline') return 'offline';
   return p.online ? 'online' : 'offline';
