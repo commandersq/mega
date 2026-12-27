@@ -310,11 +310,29 @@ const api = {
     await notify(m.chat_id);
   },
   async resolve(me, { id }) {
-    const name = String(id).replace(/^@/, '').toLowerCase();
-    const [u] = await q("select username,case when exists(select 1 from user_bans b where b.user_id=users.id) then 'اکانت بن‌شده' else coalesce(display,username) end title,case when exists(select 1 from user_bans b where b.user_id=users.id) then null else bio end about,case when exists(select 1 from user_bans b where b.user_id=users.id) then null else avatar end avatar,verified,exists(select 1 from user_bans b where b.user_id=users.id) banned from users where username=$1", [name]);
-    if (u) return { type: 'user', ...u };
-    const [c] = await q('select id,kind,title,about,avatar,(select count(*)::int from members where chat_id=chats.id) count,exists(select 1 from members where chat_id=chats.id and user_id=$2) as member from chats where (public and link=$1) or (kind in (\'group\',\'channel\') and id::text=$1)', [name, me]);
-    return c ? { type: 'chat', ...c } : null;
+    const name = String(id || '').replace(/^@/, '').trim().toLowerCase();
+    const [u] = await q(`select id,username,bot,
+        case when exists(select 1 from user_bans b where b.user_id=users.id) then 'اکانت بن‌شده' else coalesce(display,username) end title,
+        case when exists(select 1 from user_bans b where b.user_id=users.id) then null else bio end about,
+        case when exists(select 1 from user_bans b where b.user_id=users.id) then null else avatar end avatar,
+        verified,hide,seen,presence_mode,custom_status,banner,
+        exists(select 1 from user_bans b where b.user_id=users.id) banned
+      from users where username=$1`, [name]);
+    if (u) {
+      const pair = [me, u.id].sort().join(',');
+      const [dm] = await q("select id from chats where kind='dm' and pair=$1", [pair]);
+      const messages = dm ? await q(`select id,body,file_id,file_name from messages
+        where chat_id=$1 and created_at>(select gone from members where chat_id=$1 and user_id=$2)
+          and not exists(select 1 from hidden where user_id=$2 and message_id=messages.id)
+        order by created_at desc limit 200`, [dm.id,me]) : [];
+      const online = !u.hide && u.presence_mode !== 'offline' && io.sockets.adapter.rooms.has(u.id);
+      return { type:'user', ...u, dm:dm?.id || null, messages:messages.reverse(), online, seen:u.hide ? null : u.seen };
+    }
+    const [chat] = await q(`select id,kind,title,about,avatar,
+        (select count(*)::int from members where chat_id=chats.id) count,
+        exists(select 1 from members where chat_id=chats.id and user_id=$2) as member
+      from chats where (public and link=$1) or (kind in ('group','channel') and id::text=$1)`, [name,me]);
+    return chat ? { type: 'chat', ...chat } : null;
   },
   async myGifs(me) {
     return q('select file_id,file_name from saved_gifs where owner=$1 order by created_at desc', [me]);
