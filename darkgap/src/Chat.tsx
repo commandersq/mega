@@ -15,7 +15,7 @@ import { Player, mb } from './Audio';
 import { askDelete } from './dialog';
 import Group from './Group';
 import Attachment from './File';
-import Pages, { UserProfile, pref } from './Pages';
+import Pages, { UserProfile, pref, presenceLabel } from './Pages';
 import { MessageCircle, Users, Settings, CircleUser, Search, Paperclip, Mic, Square, SendHorizontal, Check, ArrowRight, PenLine, ArrowUp, ChevronDown, ChevronUp, Reply, Copy, Forward, Pin, Trash2, Pencil, CheckCheck, X } from 'lucide-react';
 
 type Room = { id: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; hide: boolean; i_blocked: boolean; blocked_me: boolean; presence_mode: 'online' | 'offline' | 'dnd'; banner: string | null; online: boolean; bot: boolean; monthly: number | null; denied: string[]; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean; hide: boolean; presence_mode: 'online' | 'offline' | 'dnd' } }[] };
@@ -252,7 +252,11 @@ export default function Chat({ me }: { me: string }) {
 
   const other = room?.kind === 'dm' ? room.members.find(m => m.user_id !== me) : undefined;
   const blockState = other ? { iBlocked:other.i_blocked, blockedMe:other.blocked_me } : { iBlocked:false, blockedMe:false };
-  const status = !room ? '' : other?.bot ? `${other.monthly} ${tr('کاربر ماهانه')}` : typing === room.id ? tr('در حال تایپ…')
+  const status = !room ? ''
+    : typing === room.id ? tr('در حال تایپ…')
+    : room.kind === 'dm'
+      ? other?.bot ? `${other.monthly} ${tr('کاربر ماهانه')}`
+        : other ? presenceLabel({ hide:other.hide, seen:other.seen, banned:other.profiles.banned || other.i_blocked || other.blocked_me }) : ''
     : room.kind === 'saved' ? '' : `${room.count} ${tr('عضو')}`;
 
   const shared = (u: string) => rooms.filter(r => r.kind === 'group' && r.members.some(m => m.profiles.username === u)).map(r => ({ id: r.id, name: name(r) }));
