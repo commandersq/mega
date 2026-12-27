@@ -77,7 +77,7 @@ io.use(async (s, next) => {
 app.post('/api/push/read', async (req, res) => {
   try {
     const bearer = String(req.get('authorization') || '');
-    const token = bearer.replace(/^Bearer\\s+/i, '').trim();
+    const token = bearer.toLowerCase().startsWith('bearer ') ? bearer.slice(7).trim() : bearer.trim();
     const [session] = token ? await q('select user_id from sessions where token=$1 and expires>now()', [hash(token)]) : [];
     if (!session) return res.status(401).json({ error: 'unauthorized' });
     const chatId = String(req.body?.chatId || '');
@@ -133,8 +133,15 @@ const notify = async (chat, sender = null, isMessage = false, preview = '') => {
     const [profile] = await q("select coalesce(nullif(display,''),username) as name from users where id=$1", [sender]);
     senderName = profile?.name || senderName;
   }
-  const chars = Array.from(String(preview || 'پیام جدید دریافت شد'));
-  const body = chars.length > 850 ? chars.slice(0, 850).join('') + '…' : chars.join('');
+  const rawBody = String(preview || 'پیام جدید دریافت شد');
+  let body = '', payloadBytes = 0;
+  for (const char of Array.from(rawBody)) {
+    const bytes = Buffer.byteLength(char, 'utf8');
+    if (payloadBytes + bytes > 3000) break;
+    body += char;
+    payloadBytes += bytes;
+  }
+  if (body.length < rawBody.length) body += '…';
   const payload = {
     title: 'دارکنایت گپ ● از طرف ' + senderName,
     body, icon: '/icon.svg', badge: '/icon.svg', tag: 'darkgap-' + chat,

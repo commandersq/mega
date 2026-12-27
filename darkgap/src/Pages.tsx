@@ -119,19 +119,25 @@ export default function Pages(p: Props) {
       if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
         throw new Error('این مرورگر از اعلان Push پشتیبانی نمی‌کند');
       }
-      const registration = await navigator.serviceWorker.ready;
-      const existing = await registration.pushManager.getSubscription();
-      if (pref('browserNotify') === 'on' && existing) {
-        await call('pushUnsubscribe', { endpoint: existing.endpoint });
-        await existing.unsubscribe();
-        localStorage.setItem('browserNotify', 'off');
-        refresh(n => n + 1);
-        return;
+      if (pref('browserNotify') === 'on') {
+        const currentRegistration = await navigator.serviceWorker.ready;
+        const currentSubscription = await currentRegistration.pushManager.getSubscription();
+        if (currentSubscription) {
+          await call('pushUnsubscribe', { endpoint: currentSubscription.endpoint });
+          await currentSubscription.unsubscribe();
+          localStorage.setItem('browserNotify', 'off');
+          refresh(n => n + 1);
+          return;
+        }
       }
-      const permission = await Notification.requestPermission();
+      const permission = Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
       if (permission !== 'granted') throw new Error('اجازهٔ اعلان داده نشد؛ اعلان را از تنظیمات مرورگر فعال کن');
       const { publicKey } = await call<{ publicKey: string }>('pushKey');
-      const applicationServerKey = decodeVapidKey(publicKey);
+      const applicationServerKey = decodeVapidKey(publicKey).buffer as ArrayBuffer;
+      const registration = await navigator.serviceWorker.ready;
+      const existing = await registration.pushManager.getSubscription();
       const subscription = existing || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
       await call('pushSubscribe', { subscription: subscription.toJSON() });
       localStorage.setItem('browserNotify', 'on');
