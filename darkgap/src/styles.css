@@ -237,3 +237,19 @@ nav{animation:tabin .28s ease-out}
 .gif-grid button{aspect-ratio:1;overflow:hidden;border-radius:12px;background:var(--bg)}.gif-grid img{width:100%;height:100%;object-fit:cover}
 .gif-add{width:100%;margin-top:8px;padding:10px}
 .kbbtn{border:2px solid var(--mute);width:30px;height:30px}
+
+/* Telegram-like media bubbles */
+.media-attachment{max-width:min(420px,76vw);margin:2px 0;overflow:hidden}
+.media-visual{position:relative;display:block;overflow:hidden;border-radius:13px;background:#080808;line-height:0}
+.media-visual>img{display:block;width:100%;max-height:420px;object-fit:cover;cursor:zoom-in}
+.media-visual>video{display:block;width:100%;max-height:420px;object-fit:contain}
+.media-kind{position:absolute;top:9px;left:9px;padding:4px 10px;border-radius:8px;background:#111b;color:#fff;font-size:12px;font-weight:700;line-height:1.2;backdrop-filter:blur(8px)}
+.media-download,.file-download{position:absolute;right:9px;bottom:9px;width:38px;height:38px;display:grid;place-items:center;border-radius:50%;background:#111b;color:#fff;border:1px solid #ffffff35;backdrop-filter:blur(10px);text-decoration:none}
+.file-attachment{display:flex;align-items:center;gap:11px;min-width:220px;max-width:min(360px,76vw);padding:11px;border-radius:13px;background:var(--panel);position:relative}
+.file-attachment-icon{width:42px;height:42px;display:grid;place-items:center;border-radius:11px;background:var(--bg);color:var(--red);flex:none}
+.file-attachment-info{display:grid;gap:4px;min-width:0;padding-right:42px}
+.file-attachment-info b{overflow-wrap:anywhere;font-size:13px}.file-attachment-info small{color:var(--mute)}
+.file-download{bottom:auto;right:9px;background:var(--bg);color:var(--text);border-color:var(--line)}
+.media-load{padding:10px;border-radius:12px;background:var(--panel);color:var(--text);text-align:start}
+.fx-button{width:38px;height:34px;border:0;border-radius:10px;background:transparent;color:var(--text);flex:none}
+.fx-button span{display:grid;place-items:center;width:34px;height:28px;border:1px solid var(--line);border-radius:8px;font-size:12px;font-weight:800;letter-spacing:-.4px}
