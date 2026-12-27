@@ -340,13 +340,21 @@ export default function Chat({ me }: { me: string }) {
           <header>
             <button className="icon back" aria-label={tr('بازگشت')} onClick={() => setActive('')}><ArrowRight /></button>
             <button className="title" onClick={() => setInfo(!info)}>
-              {avatar(name(room), photo(room))}
-              <span><b>{name(room)}<Badge user={other?.profiles.username ?? room.link} verified={other?.profiles.verified} /></b><small>{status}</small></span>
+              {other ? <span className="avatar-presence">{avatar(name(room), photo(room))}{presenceTone({online:other.online,hide:other.hide,presence_mode:other.presence_mode,banned:other.profiles.banned}) !== 'none' && <i className={'presence-dot ' + presenceTone({online:other.online,hide:other.hide,presence_mode:other.presence_mode,banned:other.profiles.banned})} />}</span> : avatar(name(room), photo(room))}
+              <span><b>{name(room)}<Badge user={other?.profiles.username ?? room.link} verified={other?.profiles.verified} /></b>
+                {other?.custom_status && <small className="status-chip">{other.custom_status}</small>}
+                <small>{status}</small></span>
             </button>
             {finding && <input className="pill find" autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={tr('جستجو')} />}
             <button className="icon" aria-label={tr('جستجو')} onClick={() => { setFinding(!finding); setQuery(''); }}><Search size={21} /></button>
           </header>
-          {info && <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id} name={name(room)} status={status} pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio} verified={other?.profiles.verified} banned={other?.profiles.banned} bot={other?.bot} canManagePhotos={!!room && (room.kind === 'group' || room.kind === 'channel') && room.members.some(m => m.user_id === me && m.role === 'owner')} msgs={msgs} close={() => setInfo(false)}>
+          {info && <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id}
+            targetUserId={other?.user_id} botUserId={other?.bot ? other.user_id : undefined} name={name(room)} status={status}
+            online={other?.online} presenceMode={other?.presence_mode} customStatus={other?.custom_status} banner={other?.banner}
+            pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio}
+            verified={other?.profiles.verified} banned={other?.profiles.banned} bot={other?.bot}
+            canManagePhotos={!!room && (room.kind === 'group' || room.kind === 'channel') && room.members.some(m => m.user_id === me && m.role === 'owner')}
+            msgs={msgs} close={() => setInfo(false)}>
             {room.kind === 'group' || room.kind === 'channel' ? <Group room={room} me={me} edit={() => setMaker('edit')} profile={setMention} /> : null}
           </UserProfile>}
           {room.pinned && <div className="pinned">
@@ -413,15 +421,22 @@ export default function Chat({ me }: { me: string }) {
               </div>
             </div>
           ))(msgs.find(x => x.id === sel))}
-          {channelReadOnly ? <p className="note">{tr('ارسال پیام برای شما بسته است')}</p> : <>
+          {channelReadOnly ? <p className="note">{tr('ارسال پیام برای شما بسته است')}</p>
+            : room.kind === 'dm' && blockState?.iBlocked
+              ? <div className="blocked-composer"><span>{tr('این کاربر را مسدود کرده‌ای')}</span><button className="primary" onClick={() => call('block', { user:other?.profiles.username, on:false }).then(() => setBlockState({iBlocked:false,blockedMe:false}), e => fail(e as Error))}>{tr('رفع مسدودی')}</button></div>
+            : room.kind === 'dm' && blockState?.blockedMe
+              ? <p className="blocked-composer">{tr('مسدود شده‌اید از طرف کاربر')}</p>
+            : room.kind === 'dm' && !blockState
+              ? <p className="blocked-composer">{tr('در حال بررسی دسترسی…')}</p>
+            : <>
             {(reply || editing) && <button className="replybar" onClick={() => { setReply(null); if (editing) { setEditing(''); setText(''); } }}>
-              {editing ? tr('ویرایش پیام') : `${tr('پاسخ به:')} ${reply!.body.slice(0, 50)}`} ✕</button>}
+              {editing ? tr('ویرایش پیام') : (tr('پاسخ به:') + ' ' + reply!.body.slice(0, 50))} ✕</button>}
             <form className="send" onSubmit={send}>
-              <button type="button" className="icon" aria-label={tr('پیوست')} disabled={busy} onClick={() => setAttach(true)}>{busy ? '…' : <Paperclip size={21} />}</button>
-              <button type="button" className="icon gif-picker-button" aria-label={tr('گیف‌های من')} onClick={openGifPicker}><span className="gif-pill">GIF</span></button>
+              <button type="button" className="icon" aria-label={tr('پیوست')} disabled={busy || sending} onClick={() => setAttach(true)}>{busy ? '…' : <Paperclip size={21} />}</button>
+              <button type="button" className="icon gif-picker-button" aria-label={tr('گیف‌های من')} disabled={sending} onClick={openGifPicker}><span className="gif-pill">GIF</span></button>
               {other?.bot && <button type="button" className="icon kbbtn" aria-label="keyboard" onClick={() => setKb(!kb)}><ArrowUp size={18} /></button>}
-              <input className="pill" value={text} onChange={e => { setText(e.target.value); if (Date.now() - typed.current > 1500) { typed.current = Date.now(); call('typing', { chat: active }).catch(() => {}); } }} maxLength={4000} placeholder={tr('پیام')} dir="auto" />
-              {text.trim() || editing ? <button className="go ready" aria-label={tr('ارسال')}>{editing ? <Check /> : <SendHorizontal />}</button>
+              <input className="pill" value={text} disabled={sending} onChange={e => { setText(e.target.value); if (Date.now() - typed.current > 1500) { typed.current = Date.now(); call('typing', { chat: active }).catch(() => {}); } }} maxLength={4000} placeholder={tr('پیام')} dir="auto" />
+              {text.trim() || editing ? <button className="go ready" disabled={sending} aria-label={tr('ارسال')}>{sending ? '…' : editing ? <Check /> : <SendHorizontal />}</button>
                 : <button type="button" className={rec ? 'go ready rec' : 'go ready'} aria-label={tr('پیام صوتی')} onClick={record}>{rec ? <Square /> : <Mic />}</button>}
             </form>
             {other?.bot && kb && <div className="keyboard"><button onClick={() => { act('send', { chat: room.id, body: '/start' }); setKb(false); }}>/start</button></div>}
