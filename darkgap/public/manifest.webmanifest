@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "DarkGap",
-  "short_name": "DarkGap",
-  "description": "پیام‌رسان دارک‌گپ",
+  "name": "پیام ● payam messenger",
+  "short_name": "پیام",
+  "description": "پیام‌رسان پیام | Payam Messenger",
   "lang": "fa",
   "dir": "rtl",
   "start_url": "/",
@@ -10,7 +10,7 @@
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0e0e10",
-  "theme_color": "#d7263d",
+  "theme_color": "#0b0b0c",
   "icons": [
     {
       "src": "/icon.svg",
