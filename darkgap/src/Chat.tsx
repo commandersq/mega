@@ -35,7 +35,6 @@ export default function Chat({ me }: { me: string }) {
   const [busy, setBusy] = useState(false);
   const sendLock = useRef(false);
   const [sending, setSending] = useState(false);
-  const [blockState, setBlockState] = useState<{ iBlocked:boolean; blockedMe:boolean } | null>(null);
   const [menu, setMenu] = useState(false);
   const [info, setInfo] = useState(false);
   const [finding, setFinding] = useState(false);
@@ -122,7 +121,7 @@ export default function Chat({ me }: { me: string }) {
   useEffect(() => {
     let timer = 0;
     // چند رویداد پشت سر هم فقط یک بار بارگذاری می‌شوند
-    const load = () => { clearTimeout(timer); timer = window.setTimeout(() => { loadRooms(); loadMsgs(); }, 120); };
+    const load = () => { clearTimeout(timer); timer = window.setTimeout(() => { loadRooms(); loadMsgs(); }, 45); };
     const wake = () => { if (!document.hidden) { if (!socket.connected) socket.connect(); load(); } };
     const up = () => { setOnline(true); load(); }, down = () => setOnline(false);
     load();
@@ -132,14 +131,6 @@ export default function Chat({ me }: { me: string }) {
     return () => { clearTimeout(timer); socket.off('changed', load).off('connect', up).off('disconnect', down); document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake); };
   }, [loadRooms, loadMsgs]);
   useEffect(() => { setMsgs([]); setEditing(''); setText(''); setReply(null); setQuery(''); setSel(''); setPicked([]); setInfo(false); setFinding(false); loadMsgs(); }, [active, loadMsgs]);
-  useEffect(() => {
-    const currentRoom = rooms.find(r => r.id === active);
-    const otherMember = currentRoom?.members.find(m => m.user_id !== me);
-    if (!otherMember || currentRoom?.kind !== 'dm') { setBlockState({ iBlocked:false, blockedMe:false }); return; }
-    setBlockState(null);
-    call<{iBlocked:boolean;blockedMe:boolean}>('blockStatus', { user:otherMember.profiles.username })
-      .then(setBlockState, () => setBlockState({ iBlocked:false, blockedMe:false }));
-  }, [active, me, rooms]);
   useEffect(() => { end.current?.scrollIntoView(); }, [msgs.length, !!pending]);
 
   const name = (r: Room) => r.kind === 'saved' ? tr('پیام‌های ذخیره‌شده')
@@ -263,6 +254,7 @@ export default function Chat({ me }: { me: string }) {
   const shown = msgs.filter(m => m.body.toLowerCase().includes(query.toLowerCase()));
 
   const other = room?.kind === 'dm' ? room.members.find(m => m.user_id !== me) : undefined;
+  const blockState = other ? { iBlocked:other.i_blocked, blockedMe:other.blocked_me } : { iBlocked:false, blockedMe:false };
   const status = !room ? '' : other?.bot ? `${other.monthly} ${tr('کاربر ماهانه')}` : typing === room.id ? tr('در حال تایپ…') : other ? presenceLabel({online:other.online,hide:other.hide,presence_mode:other.presence_mode,seen:other.seen,banned:other.profiles.banned || other.i_blocked || other.blocked_me})
     : room.kind === 'saved' ? '' : `${room.count} ${tr('عضو')}`;
 
@@ -423,7 +415,7 @@ export default function Chat({ me }: { me: string }) {
           ))(msgs.find(x => x.id === sel))}
           {channelReadOnly ? <p className="note">{tr('ارسال پیام برای شما بسته است')}</p>
             : room.kind === 'dm' && blockState?.iBlocked
-              ? <div className="blocked-composer"><span>{tr('این کاربر را مسدود کرده‌ای')}</span><button className="primary" onClick={() => call('block', { user:other?.profiles.username, on:false }).then(() => setBlockState({iBlocked:false,blockedMe:false}), e => fail(e as Error))}>{tr('رفع مسدودی')}</button></div>
+              ? <div className="blocked-composer"><span>{tr('این کاربر را مسدود کرده‌ای')}</span><button className="primary" onClick={() => call('block', { user:other?.profiles.username, on:false }).then(() => loadRooms(), e => fail(e as Error))}>{tr('رفع مسدودی')}</button></div>
             : room.kind === 'dm' && blockState?.blockedMe
               ? <p className="blocked-composer">{tr('مسدود شده‌اید از طرف کاربر')}</p>
             : room.kind === 'dm' && !blockState
