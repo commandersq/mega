@@ -18,7 +18,7 @@ import Attachment from './File';
 import Pages, { UserProfile, pref } from './Pages';
 import { MessageCircle, Users, Settings, CircleUser, Search, Paperclip, Mic, Square, SendHorizontal, Check, ArrowRight, PenLine, ArrowUp, ChevronDown, ChevronUp, Reply, Copy, Forward, Pin, Trash2, Pencil, CheckCheck } from 'lucide-react';
 
-type Room = { id: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; online: boolean; bot: boolean; monthly: number | null; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null } }[] };
+type Room = { id: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; online: boolean; bot: boolean; monthly: number | null; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean } }[] };
 type Msg = { id: string; sender: string; body: string; created_at: string; edited_at: string | null; reply_to: string | null; buttons: [string, string][][] | null; file_id: string | null; album: string | null; size: number | null; duration: number | null; file_name: string | null; reactions: Record<string, string>; forwarded: string | null };
 
 const emojis = raw.trim().split(/\s+/);
@@ -261,7 +261,7 @@ export default function Chat({ me }: { me: string }) {
           {rooms.filter(r => !r.closed && r.archived === archive && (!tab || r.kind === tab) && name(r).toLowerCase().includes(filter.toLowerCase())).map(r => (
           <button key={r.id} className={r.id === active || chats.includes(r.id) ? 'row on' : 'row'} {...press(r.id)}>
             {avatar(name(r), photo(r))}
-            <span><b>{name(r)}<Badge user={r.kind === 'dm' ? r.members.find(x => x.user_id !== me)?.profiles.username : r.link} /></b><small dir="auto">{r.last?.body ?? tr('هنوز پیامی نیست')}</small></span>
+            <span><b>{name(r)}<Badge user={r.kind === 'dm' ? r.members.find(x => x.user_id !== me)?.profiles.username : r.link} verified={r.kind === 'dm' ? r.members.find(x => x.user_id !== me)?.profiles.verified : false} /></b><small dir="auto">{r.last?.body ?? tr('هنوز پیامی نیست')}</small></span>
             {r.last && <time>{time(r.last.at)}{r.unread > 0 && <em>{r.unread}</em>}</time>}
           </button>
         ))}</nav>
@@ -283,12 +283,12 @@ export default function Chat({ me }: { me: string }) {
             <button className="icon back" aria-label={tr('بازگشت')} onClick={() => setActive('')}><ArrowRight /></button>
             <button className="title" onClick={() => setInfo(!info)}>
               {avatar(name(room), photo(room))}
-              <span><b>{name(room)}<Badge user={other?.profiles.username ?? room.link} /></b><small>{status}</small></span>
+              <span><b>{name(room)}<Badge user={other?.profiles.username ?? room.link} verified={other?.profiles.verified} /></b><small>{status}</small></span>
             </button>
             {finding && <input className="pill find" autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={tr('جستجو')} />}
             <button className="icon" aria-label={tr('جستجو')} onClick={() => { setFinding(!finding); setQuery(''); }}><Search size={21} /></button>
           </header>
-          {info && <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id} name={name(room)} status={status} pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio} msgs={msgs} close={() => setInfo(false)}>
+          {info && <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id} name={name(room)} status={status} pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio} verified={other?.profiles.verified} banned={other?.profiles.banned} msgs={msgs} close={() => setInfo(false)}>
             {room.kind === 'group' || room.kind === 'channel' ? <Group room={room} me={me} edit={() => setMaker('edit')} profile={setMention} /> : null}
           </UserProfile>}
           {room.pinned && <div className="pinned">
@@ -315,7 +315,7 @@ export default function Chat({ me }: { me: string }) {
                     if (held.current) held.current = false;
                     else setPicked(picked.includes(m.id) ? picked.filter(x => x !== m.id) : [...picked, m.id]);
                   }}>
-                  {room.kind === 'group' && m.sender !== me && <b className="who" onClick={e => { e.stopPropagation(); const u = who(m.sender); if (u) setMention(u); }}>{who(m.sender)}<Badge user={who(m.sender)} /></b>}
+                  {room.kind === 'group' && m.sender !== me && <b className="who" onClick={e => { e.stopPropagation(); const u = who(m.sender); if (u) setMention(u); }}>{who(m.sender)}<Badge user={who(m.sender)} verified={room.members.find(x => x.user_id === m.sender)?.profiles.verified} /></b>}
                   {m.forwarded && <b>{tr('فوروارد از')} {m.forwarded}</b>}
                   {m.reply_to && <blockquote dir="auto">{msgs.find(x => x.id === m.reply_to)?.body.slice(0, 80) ?? tr('پیام قدیمی‌تر')}</blockquote>}
                   {m.file_id && <div className={m.album ? 'album' : ''}>{(m.album ? shown.filter(x => x.album === m.album) : [m]).map(x => <Attachment key={x.id} id={x.id} name={x.file_name ?? 'file'} size={x.size} duration={x.duration} />)}</div>}
