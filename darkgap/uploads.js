@@ -44,9 +44,12 @@ export function setup(app, q, hash) {
   }));
   app.get('/api/file/:ticket', safe(async (req, res) => {
     const t = tickets.get(req.params.ticket);
-    const [m] = t && t.until > Date.now() ? await q(`select m.file_id,m.file_name from messages m join members x on x.chat_id=m.chat_id and x.user_id=$2
-      where m.id=$1 and m.created_at>x.gone and not exists(select 1 from hidden h where h.message_id=m.id and h.user_id=$2)
-      and exists(select 1 from sessions where token=$3 and expires>now())`, [t.message, t.me, t.token]) : [];
+    const [m] = t && t.until > Date.now() ? (t.fileId
+      ? await q(`select s.file_id,s.file_name from saved_gifs s where s.file_id=$1 and s.owner=$2
+        and exists(select 1 from sessions where token=$3 and expires>now())`, [t.fileId, t.me, t.token])
+      : await q(`select m.file_id,m.file_name from messages m join members x on x.chat_id=m.chat_id and x.user_id=$2
+        where m.id=$1 and m.created_at>x.gone and not exists(select 1 from hidden h where h.message_id=m.id and h.user_id=$2)
+        and exists(select 1 from sessions where token=$3 and expires>now())`, [t.message, t.me, t.token])) : [];
     if (!m?.file_id) return res.sendStatus(404);
     const type = types[extname(m.file_name).toLowerCase()];
     res.set({ 'Content-Type': type || 'application/octet-stream', 'Content-Disposition': `${type && !req.query.dl ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(m.file_name)}`, 'Cache-Control': 'private, no-store' });
@@ -58,8 +61,14 @@ export const link = (me, message, token) => {
   tickets.set(id, { me, message, token, until: Date.now() + 6 * 3600e3 });
   return '/api/file/' + id;
 };
+export const linkGif = (me, fileId, token) => {
+  const id = randomBytes(24).toString('hex');
+  tickets.set(id, { me, fileId, token, until: Date.now() + 6 * 3600e3 });
+  return '/api/file/' + id;
+};
 export async function gc(q) {
-  const gone = await q(`delete from files f where (attached and not exists(select 1 from messages where file_id=f.id))
+  const gone = await q(`delete from files f where (attached and not exists(select 1 from messages where file_id=f.id)
+      and not exists(select 1 from saved_gifs where file_id=f.id))
     or (not attached and touched<now()-interval '24 hours') returning id`);
   for (const f of gone) await unlink(path(f.id)).catch(() => {});
   for (const [k, t] of tickets) if (t.until < Date.now()) tickets.delete(k);

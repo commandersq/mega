@@ -19,6 +19,17 @@ export async function onText(q, me, chat, text, reply) {
   const bot = await botIn(q, chat);
   if (!bot) return [];
   const u = await user(q, me), value = String(text).trim();
+  const [botAccount] = await q('select username from users where id=$1', [bot]);
+  if (botAccount?.username === 'botfather') return [];
+  if (botAccount?.username === 'gifbot') {
+    if (value === '/start') {
+      await state(q, me, 'gifbot:awaiting_media');
+      await say(q, chat, bot, `سلام ${u.display || u.username} عزیز! 👋\nخوش اومدی؛ لطفاً عکس یا ویدیوی موردنظرت رو بفرست تا برات به گیف تبدیلش کنم.`);
+    } else {
+      await say(q, chat, bot, 'برای ساخت گیف، لطفاً یک عکس یا ویدیو ارسال کن.');
+    }
+    return [chat];
+  }
   const cast = value.match(/^همگانی[\s:]+([\s\S]+)/);
   if (cast) {
     if (u.username !== OWNER) return [];

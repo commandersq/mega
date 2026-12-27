@@ -179,7 +179,7 @@ article a.link{color:#5eb0ff}
 .tick{display:inline-block;vertical-align:middle;margin-inline-start:4px;color:#fff;fill:#2b9cf2}
 .who{cursor:pointer}
 .letter{background:var(--red)}
-article{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+article{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:pan-y}
 article[data-picked]{outline:2px solid #2b9cf2;filter:brightness(1.25)}
 .selbar{position:absolute;top:0;inset-inline:0;height:58px;z-index:4;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--panel);animation:down .2s}
 .selbar b{flex:1}.selbar button{width:42px;height:42px;display:grid;place-items:center;border-radius:50%}
@@ -230,4 +230,10 @@ nav{animation:tabin .28s ease-out}
 .offline{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:40;background:var(--red);color:#fff;border-radius:20px;padding:2px 14px;font-size:13px}
 .inline{display:grid;gap:5px;margin:6px 0}.inline>div{display:flex;gap:5px}.inline button{flex:1;padding:7px 10px;border-radius:12px;background:#ffffff1f;border:1px solid #ffffff26;backdrop-filter:blur(12px)}
 .keyboard{padding:8px;background:var(--panel);animation:up .2s}.keyboard button{width:100%;padding:10px;border-radius:12px;background:#8883}
+.fx-button{width:34px;height:34px;border:1px solid var(--line);border-radius:12px;color:var(--red);font-size:11px;font-weight:900;flex:none}
+.gif-sheet{position:absolute;bottom:0;inset-inline:0;max-height:82%;overflow:auto;background:var(--panel);border-radius:24px 24px 0 0;padding:12px;animation:up .22s}
+.gif-sheet header{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;background:var(--panel);height:48px}
+.gif-sheet header b{flex:1}.gif-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px 0}
+.gif-grid button{aspect-ratio:1;overflow:hidden;border-radius:12px;background:var(--bg)}.gif-grid img{width:100%;height:100%;object-fit:cover}
+.gif-add{width:100%;margin-top:8px;padding:10px}
 .kbbtn{border:2px solid var(--mute);width:30px;height:30px}

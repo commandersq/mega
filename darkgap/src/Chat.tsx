@@ -16,7 +16,7 @@ import { askDelete } from './dialog';
 import Group from './Group';
 import Attachment from './File';
 import Pages, { UserProfile, pref } from './Pages';
-import { MessageCircle, Users, Settings, CircleUser, Search, Paperclip, Mic, Square, SendHorizontal, Check, ArrowRight, PenLine, ArrowUp, ChevronDown, ChevronUp, Reply, Copy, Forward, Pin, Trash2, Pencil, CheckCheck } from 'lucide-react';
+import { MessageCircle, Users, Settings, CircleUser, Search, Paperclip, Mic, Square, SendHorizontal, Check, ArrowRight, PenLine, ArrowUp, ChevronDown, ChevronUp, Reply, Copy, Forward, Pin, Trash2, Pencil, CheckCheck, X } from 'lucide-react';
 
 type Room = { id: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; online: boolean; bot: boolean; monthly: number | null; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean } }[] };
 type Msg = { id: string; sender: string; body: string; created_at: string; edited_at: string | null; reply_to: string | null; buttons: [string, string][][] | null; file_id: string | null; album: string | null; size: number | null; duration: number | null; file_name: string | null; reactions: Record<string, string>; forwarded: string | null };
@@ -47,7 +47,12 @@ export default function Chat({ me }: { me: string }) {
   const cancel = useRef(false);
   const aborter = useRef<AbortController | null>(null);
   const [attach, setAttach] = useState(false);
+  const [gifOpen, setGifOpen] = useState(false);
+  const [gifs, setGifs] = useState<{ file_id: string; file_name: string; url: string }[]>([]);
+  const [gifLoading, setGifLoading] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(false);
   const hold = useRef(0), held = useRef(false);
   const [size, setSize] = useState(Number(localStorage.getItem('size')) || 15);
   const typed = useRef(0);
@@ -165,6 +170,26 @@ export default function Chat({ me }: { me: string }) {
     } catch (e) { fail(e as Error); }
   }
   const remove = (m: Msg, all: boolean) => call('remove', { id: m.id, all }).then(() => loadMsgs(), fail);
+  async function openGifPicker() {
+    setGifOpen(true); setGifLoading(true);
+    try {
+      const saved = await call<{ file_id: string; file_name: string }[]>('myGifs');
+      const items = await Promise.all(saved.map(async g => ({ ...g, url: await call<string>('gifLink', { file_id: g.file_id }) })));
+      setGifs(items);
+    } catch (e) { fail(e as Error); }
+    finally { setGifLoading(false); }
+  }
+  async function addNewGif() {
+    try {
+      const id = await call<string>('start', { names: ['gifbot'] });
+      await call('send', { chat: id, body: '/start' });
+      await loadRooms(); setActive(id); setGifOpen(false);
+    } catch (e) { fail(e as Error); }
+  }
+  async function sendSavedGif(file_id: string) {
+    try { await call('sendGif', { chat: active, file_id }); setGifOpen(false); await loadMsgs(); }
+    catch (e) { fail(e as Error); }
+  }
   async function sendFiles(files: File[], caption: string) {
     const album = files.length > 1 ? '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16)) : null;
     cancel.current = false;
@@ -203,21 +228,21 @@ export default function Chat({ me }: { me: string }) {
   const contacts = rooms.filter(r => r.kind === 'dm').map(r => {
     const m = r.members.find(x => x.user_id !== me)!;
     return { username: m.profiles.username, name: name(r), pic: avatar(name(r), photo(r)), open: () => { setPage('chats'); pick(r.id); },
-      status: m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : m.online ? tr('آنلاین') : m.seen ? `${tr('آخرین بازدید')} ${day(m.seen)} ${time(m.seen)}` : tr('آفلاین') };
+      status: m.profiles.banned ? tr('آخرین بازدید مدت‌ها پیش') : m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : m.online ? tr('آنلاین') : m.seen ? `${tr('آخرین بازدید')} ${day(m.seen)} ${time(m.seen)}` : tr('آفلاین') };
   });
   const logout = () => call('logout').finally(() => { localStorage.removeItem('dg'); location.reload(); });
   const channelReadOnly = !owner && (room?.kind === 'channel' || (room?.kind === 'group' && (room.locked || !!myRole?.muted)));
   const shown = msgs.filter(m => m.body.toLowerCase().includes(query.toLowerCase()));
 
   const other = room?.kind === 'dm' ? room.members.find(m => m.user_id !== me) : undefined;
-  const status = !room ? '' : other?.bot ? `${other.monthly} ${tr('کاربر ماهانه')}` : typing === room.id ? tr('در حال تایپ…') : other ? (other.online ? tr('آنلاین') : other.seen ? `${tr('آخرین بازدید')} ${day(other.seen)} ${time(other.seen)}` : tr('آفلاین'))
+  const status = !room ? '' : other?.profiles.banned ? tr('آخرین بازدید مدت‌ها پیش') : other?.bot ? `${other.monthly} ${tr('کاربر ماهانه')}` : typing === room.id ? tr('در حال تایپ…') : other ? (other.online ? tr('آنلاین') : other.seen ? `${tr('آخرین بازدید')} ${day(other.seen)} ${time(other.seen)}` : tr('آفلاین'))
     : room.kind === 'saved' ? '' : `${room.count} ${tr('عضو')}`;
 
   const shared = (u: string) => rooms.filter(r => r.kind === 'group' && r.members.some(m => m.profiles.username === u)).map(r => ({ id: r.id, name: name(r) }));
   const find = (u: string) => {
     const dm = rooms.find(r => r.kind === 'dm' && r.members.some(m => m.profiles.username === u && m.user_id !== me));
     const m = rooms.flatMap(r => r.members).find(x => x.profiles.username === u);
-    return { dm: dm?.id, groups: shared(u), status: !m ? '' : m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : m.online ? tr('آنلاین') : m.seen ? `${tr('آخرین بازدید')} ${day(m.seen)} ${time(m.seen)}` : tr('آفلاین') };
+    return { dm: dm?.id, groups: shared(u), status: !m ? '' : m.profiles.banned ? tr('آخرین بازدید مدت‌ها پیش') : m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : m.online ? tr('آنلاین') : m.seen ? `${tr('آخرین بازدید')} ${day(m.seen)} ${time(m.seen)}` : tr('آفلاین') };
   };
   const chosen = msgs.filter(m => picked.includes(m.id));
   const removeAll = () => askDelete(tr('این پیام‌ها حذف شوند؟'), chosen.every(m => m.sender === me || owner) ? tr('برای بقیه هم حذف شود') : undefined).then(async r => { if (r === null) return; for (const m of chosen) await remove(m, r === 'all'); setPicked([]); });
@@ -276,6 +301,11 @@ export default function Chat({ me }: { me: string }) {
         enter={(id, member) => { setPage('chats'); if (member) setActive(id); else go('join', { code: id }); }} />}
       <Permissions />
       {attach && <Attach close={() => setAttach(false)} send={sendFiles} />}
+      {gifOpen && <div className="veil" onClick={() => setGifOpen(false)}><div className="gif-sheet" onClick={e => e.stopPropagation()}>
+        <header><b>{tr('گیف‌های من')}</b><button className="icon" aria-label={tr('بستن')} onClick={() => setGifOpen(false)}><X /></button></header>
+        {gifLoading ? <p className="note">{tr('در حال بارگذاری…')}</p> : gifs.length ? <div className="gif-grid">{gifs.map(g => <button key={g.file_id} onClick={() => sendSavedGif(g.file_id)}><img src={g.url} alt={g.file_name} /></button>)}</div> : <p className="note">{tr('هنوز گیفی ذخیره نکرده‌اید')}</p>}
+        <button className="primary gif-add" onClick={addNewGif}>{tr('افزودن گیف جدید')}</button>
+      </div></div>}
       {!online && <div className="offline">{tr('در حال اتصال…')}</div>}
       <main>
         {!room ? <p className="empty">{tr('یک گفتگو را انتخاب کنید')}</p> : <>
@@ -303,11 +333,12 @@ export default function Chat({ me }: { me: string }) {
           <Player key={'p' + room.id} chat={room.id} />
           <div className="list" key={room.id} onClick={() => setSel('')}>
             {shown.map((m, i) => m.album && shown[i - 1]?.album === m.album ? null : (
-              <div className="line" key={m.id} id={'m' + m.id}>
+              <div className="line" key={m.id} id={'m' + m.id} onClick={e => { if (e.target === e.currentTarget) { setPos(e.clientY); setAll(false); setSel(m.id); } }}>
                 {(!i || day(shown[i - 1].created_at) !== day(m.created_at)) && <div className="day">{day(m.created_at)}</div>}
-                <article className={m.sender === me ? 'mine' : ''} onClick={e => { e.stopPropagation(); setPos(e.clientY); setAll(false); setSel(m.id); }}
-                  onPointerDown={() => { held.current = false; clearTimeout(hold.current); if (!picked.length) hold.current = window.setTimeout(() => { held.current = true; setPicked([m.id]); }, 450); }}
-                  onPointerUp={() => clearTimeout(hold.current)} onPointerLeave={() => clearTimeout(hold.current)} onPointerCancel={() => clearTimeout(hold.current)}
+                <article className={m.sender === me ? 'mine' : ''} onClick={e => { if (swiped.current) { swiped.current = false; e.stopPropagation(); return; } e.stopPropagation(); setPos(e.clientY); setAll(false); setSel(m.id); }}
+                  onPointerDown={e => { swipeStart.current = { x: e.clientX, y: e.clientY }; held.current = false; clearTimeout(hold.current); if (!picked.length) hold.current = window.setTimeout(() => { held.current = true; setPicked([m.id]); }, 450); }}
+                  onPointerUp={e => { clearTimeout(hold.current); if (swipeStart.current) { const dx = e.clientX - swipeStart.current.x, dy = e.clientY - swipeStart.current.y; if (Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.25 && !picked.length) { swiped.current = true; setReply(m); setSel(''); } swipeStart.current = null; } }}
+                  onPointerLeave={() => clearTimeout(hold.current)} onPointerCancel={() => { clearTimeout(hold.current); swipeStart.current = null; }}
                   onContextMenu={e => e.preventDefault()} data-picked={picked.includes(m.id) || undefined}
                   onClickCapture={e => {
                     if (!held.current && !picked.length) return;
@@ -343,7 +374,8 @@ export default function Chat({ me }: { me: string }) {
                 </div>
                 <div className="menu">
                   {m.sender === me && room.kind !== 'saved' && <p><CheckCheck size={18} />{room.members.some(x => x.user_id !== me && new Date(x.read_at) >= new Date(m.created_at)) ? tr('خوانده شد') : tr('ارسال شد')}</p>}
-                  {!channelReadOnly && <button onClick={() => setReply(m)}><Reply />{tr('پاسخ')}</button>}
+                  {!channelReadOnly && <button onClick={() => { setReply(m); setSel(''); }}><Reply />{tr('پاسخ')}</button>}
+                  {m.file_id && /\.gif$/i.test(m.file_name || '') && <button onClick={() => call<{added:boolean}>('saveGif', { id: m.id }).then(r => { setError(tr(r.added ? 'گیف به فهرست اضافه شد' : 'این گیف از قبل ذخیره شده')); setSel(''); }, fail)}><span>FX</span>{tr('افزودن گیف')}</button>}
                   <button onClick={() => copy(m.body)}><Copy />{tr('کپی')}</button>
                   {m.sender === me && !m.file_id && !m.forwarded && <button onClick={() => { setEditing(m.id); setText(m.body); }}><Pencil />{tr('ویرایش')}</button>}
                   <button onClick={() => { setFwd([m.id]); setActive(''); }}><Forward />{tr('فوروارد')}</button>
@@ -358,6 +390,7 @@ export default function Chat({ me }: { me: string }) {
               {editing ? tr('ویرایش پیام') : `${tr('پاسخ به:')} ${reply!.body.slice(0, 50)}`} ✕</button>}
             <form className="send" onSubmit={send}>
               <button type="button" className="icon" aria-label={tr('پیوست')} disabled={busy} onClick={() => setAttach(true)}>{busy ? '…' : <Paperclip size={21} />}</button>
+              <button type="button" className="icon fx-button" aria-label={tr('گیف‌های من')} onClick={openGifPicker}><b>FX</b></button>
               {other?.bot && <button type="button" className="icon kbbtn" aria-label="keyboard" onClick={() => setKb(!kb)}><ArrowUp size={18} /></button>}
               <input className="pill" value={text} onChange={e => { setText(e.target.value); if (Date.now() - typed.current > 1500) { typed.current = Date.now(); call('typing', { chat: active }).catch(() => {}); } }} maxLength={4000} placeholder={tr('پیام')} dir="auto" />
               {text.trim() || editing ? <button className="go ready" aria-label={tr('ارسال')}>{editing ? <Check /> : <SendHorizontal />}</button>

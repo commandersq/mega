@@ -48,3 +48,4 @@ alter table messages add column if not exists buttons jsonb;
 create table if not exists bot_state(user_id uuid primary key references users on delete cascade, state text not null);
 create table if not exists support(message_id uuid primary key references messages on delete cascade, user_id uuid not null references users on delete cascade);
 create table if not exists blocks(user_id uuid references users on delete cascade, blocked uuid references users on delete cascade, primary key(user_id,blocked));
+create table if not exists saved_gifs(owner uuid not null references users on delete cascade, file_id uuid not null references files on delete cascade, file_name text not null, created_at timestamptz not null default now(), primary key(owner,file_id));

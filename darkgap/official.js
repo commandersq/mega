@@ -1,10 +1,13 @@
 export const BOT = 'darkknight_studiobot', CHANNEL = 'darkknight_studio', OWNER = 'commander04';
-export const RESERVED = [BOT, CHANNEL];
+export const BOTFATHER = 'botfather', GIFBOT = 'gifbot';
+export const RESERVED = [BOT, CHANNEL, BOTFATHER, GIFBOT];
 const TITLE = 'DarkKnight Studio';
 
 export async function official(q, me) {
-  await q("insert into users(username,pass,display,bio,bot) select $1,'!',$2,$3,true where not exists(select 1 from users where bot) on conflict(username) do nothing", [BOT, TITLE, 'حساب رسمی DarkKnight Studio']);
-  const [bot] = await q('select id from users where bot limit 1');
+  await q("insert into users(username,pass,display,bio,bot) values($1,'!',$2,$3,true) on conflict(username) do nothing", [BOT, TITLE, 'حساب رسمی DarkKnight Studio']);
+  await q("insert into users(username,pass,display,bio,bot) values('botfather','!','BotFather','ربات رسمی مدیریت بات‌ها',true) on conflict(username) do nothing");
+  await q("insert into users(username,pass,display,bio,bot) values('gifbot','!','GIF Bot','تبدیل عکس و ویدیو به گیف',true) on conflict(username) do nothing");
+  const [bot] = await q('select id from users where username=$1 and bot', [BOT]);
   if (!bot) return console.error(`@${BOT} قبلاً توسط یک حساب عادی گرفته شده است`);
   const [owner] = await q('select id from users where username=$1', [OWNER]);
   if (owner) {

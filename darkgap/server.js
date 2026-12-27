@@ -2,14 +2,14 @@ import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import pg from 'pg';
-import { setup, link, gc, backfill } from './uploads.js';
+import { setup, link, linkGif, gc, backfill } from './uploads.js';
 import { QUOTA } from './storage.js';
-import { official, RESERVED } from './official.js';
+import { official, RESERVED, BOT } from './official.js';
 import { isProtected, onText, onButton } from './bot.js';
 pg.types.setTypeParser(20, Number);
 import bcrypt from 'bcryptjs';
 import { randomBytes, randomUUID, createHash } from 'crypto';
-import { readFile, writeFile, unlink, mkdir } from 'fs/promises';
+import { readFile, writeFile, unlink, mkdir, stat } from 'fs/promises';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'fs';
 
@@ -111,6 +111,12 @@ const add = async (me, a, file) => {
   await notify(a.chat, me, true);
 };
 
+const makeGif = (input, output) => new Promise((resolve, reject) => {
+  const child = spawn('ffmpeg', ['-hide_banner','-loglevel','error','-y','-i',input,'-vf','fps=12,scale=480:-1:flags=lanczos','-t','10','-an','-loop','0','-f','gif',output], { stdio: 'ignore' });
+  child.once('error', reject);
+  child.once('close', code => code === 0 ? resolve() : reject(new Error('GIF conversion failed')));
+});
+
 const wipe = async chat => {
   const members = await q('select user_id from members where chat_id=$1', [chat]);
   await q('delete from photos where owner=$1', [chat]);
@@ -140,7 +146,7 @@ const api = {
     (select count(*)::int from messages x join members me on me.chat_id=x.chat_id and me.user_id=$1 where x.chat_id=c.id and x.sender<>$1 and x.created_at>me.read_at) unread
     from chats c where exists(select 1 from members where chat_id=c.id and user_id=$1)
     order by coalesce((select max(created_at) from messages where chat_id=c.id),c.created_at) desc`, [me])).map(r => ({ ...r, count: r.members.length, members: r.members.filter(m => r.kind !== 'channel' || m.role !== 'member' || m.user_id === me || r.members.some(x => x.user_id === me && x.role !== 'member')).map(m => ({ ...m, seen: m.hide ? null : m.seen, online: !m.hide && io.sockets.adapter.rooms.has(m.user_id) })) })),
-  me: async me => (await q('select username,display,bio,avatar,hide from users where id=$1', [me]))[0],
+  me: async me => (await q('select username,display,bio,avatar,hide,verified from users where id=$1', [me]))[0],
   async profile(me, { display, bio, avatar, hide }) {
     if (avatar && (typeof avatar !== 'string' || avatar.length > 150000 || !avatar.startsWith('data:image/jpeg;base64,'))) throw new Bad('عکس نامعتبر است');
     await q('update users set display=$1,bio=$2,avatar=$3,hide=$4 where id=$5', [String(display || '').trim().slice(0, 40) || null, String(bio || '').trim().slice(0, 140) || null, avatar || null, !!hide, me]);
@@ -169,6 +175,28 @@ const api = {
     if (u) return { type: 'user', ...u };
     const [c] = await q('select id,kind,title,about,avatar,(select count(*)::int from members where chat_id=chats.id) count,exists(select 1 from members where chat_id=chats.id and user_id=$2) as member from chats where (public and link=$1) or (kind in (\'group\',\'channel\') and id::text=$1)', [name, me]);
     return c ? { type: 'chat', ...c } : null;
+  },
+  async myGifs(me) {
+    return q('select file_id,file_name from saved_gifs where owner=$1 order by created_at desc', [me]);
+  },
+  async saveGif(me, { id }) {
+    const [m] = await q('select chat_id,file_id,file_name from messages where id=$1 and file_id is not null', [id]);
+    if (!m || !/\.gif$/i.test(m.file_name || '')) throw new Bad('این پیام گیف نیست');
+    await role(m.chat_id, me);
+    const added = await q('insert into saved_gifs(owner,file_id,file_name) values($1,$2,$3) on conflict(owner,file_id) do nothing returning file_id', [me,m.file_id,m.file_name]);
+    return { added: added.length > 0 };
+  },
+  async gifLink(me, { file_id }, s) {
+    if (!(await q('select 1 from saved_gifs where owner=$1 and file_id=$2', [me,file_id])).length) throw new Bad('این گیف در فهرست شما نیست');
+    return linkGif(me, file_id, s.data.token);
+  },
+  async sendGif(me, { chat, file_id }) {
+    await canPost(chat, me);
+    const [g] = await q('select s.file_name,f.size from saved_gifs s join files f on f.id=s.file_id where s.owner=$1 and s.file_id=$2 and f.done', [me,file_id]);
+    if (!g) throw new Bad('گیف پیدا نشد');
+    await q('insert into messages(chat_id,sender,body,file_id,file_name,size) values($1,$2,$3,$4,$3,$5)', [chat,me,g.file_name,file_id,g.size]);
+    await q('update members set closed=false where chat_id=$1', [chat]);
+    await notify(chat, me, true);
   },
   async tracks(me, { chat }) {
     await role(chat, me);
@@ -366,12 +394,12 @@ const api = {
       await q('delete from user_bans where user_id=$1', [target.id]);
     }
     await presence(target.id);
-    for (const x of await q('select distinct user_id from members where chat_id in (select chat_id from members where user_id=$1)', [target.id])) io.to(x.user_id).emit('changed');
+    io.emit('changed');
     return { verified: (await q('select verified from users where id=$1', [target.id]))[0].verified, banned: (await q('select 1 from user_bans where user_id=$1', [target.id])).length > 0 };
   },
   async botEdit(me, { name, bio, avatar, username }) {
     if (!(await api.isOwner(me))) throw new Bad('مجاز نیست');
-    const [bot] = await q('select id from users where bot limit 1');
+    const [bot] = await q('select id from users where username=$1 and bot', [BOT]);
     if (!bot) throw new Bad('کاربر پیدا نشد');
     if (name !== undefined) await q('update users set display=$2 where id=$1', [bot.id, String(name).trim().slice(0, 40) || 'DarkKnight Studio']);
     if (bio !== undefined) await q('update users set bio=$2 where id=$1', [bot.id, String(bio).trim().slice(0, 140)]);
@@ -397,6 +425,30 @@ const api = {
     await canPost(a.chat, me);
     const [f] = await q('select * from files where id::text=$1 and owner=$2 and done and not attached', [a.upload, me]);
     if (!f) throw new Bad('فایل پیدا نشد');
+    const [targetBot] = await q(`select u.id,u.username from members m join users u on u.id=m.user_id join chats c on c.id=m.chat_id
+      where m.chat_id=$1 and m.user_id<>$2 and c.kind='dm' and u.bot limit 1`, [a.chat, me]);
+    if (targetBot?.username === 'gifbot') {
+      const [st] = await q('select state from bot_state where user_id=$1', [me]);
+      if (st?.state !== 'gifbot:awaiting_media') throw new Bad('اول /start را برای GIF Bot بفرست');
+      if (!/\.(png|jpe?g|webp|mp4|webm|mov)$/i.test(f.name)) throw new Bad('فقط عکس یا ویدیو بفرست');
+      if (Number(f.size) > 50 * 1024 * 1024) throw new Bad('حجم فایل برای تبدیل حداکثر ۵۰ مگابایت است');
+      const gifId = randomUUID(), output = `uploads/${gifId}`;
+      try {
+        await makeGif(`uploads/${f.id}`, output);
+        const info = await stat(output);
+        if (!info.size) throw new Error('empty gif');
+        await q("insert into files(id,owner,size,name,done,attached) values($1,$2,$3,'gif.gif',true,true)", [gifId, targetBot.id, info.size]);
+        await q("insert into messages(chat_id,sender,body,file_id,file_name,size) values($1,$2,'GIF',$3,'gif.gif',$4)", [a.chat, targetBot.id, gifId, info.size]);
+        await q('delete from files where id=$1', [f.id]);
+        await unlink(`uploads/${f.id}`).catch(() => {});
+        await q('delete from bot_state where user_id=$1', [me]);
+        await notify(a.chat, targetBot.id, true);
+      } catch (e) {
+        await unlink(output).catch(() => {});
+        throw new Bad('تبدیل فایل به گیف انجام نشد؛ یک عکس یا ویدیوی دیگر امتحان کن');
+      }
+      return;
+    }
     await add(me, { chat: a.chat, reply: a.reply, album: a.album, name: f.name, size: f.size, duration: Math.round(Number(a.duration)) || null, body: String(a.caption || '').trim().slice(0, 4000) || f.name }, f.id);
     await q('update files set attached=true where id=$1', [f.id]);
   },

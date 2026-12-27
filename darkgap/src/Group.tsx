@@ -6,7 +6,7 @@ import { ask } from './dialog';
 import { Channel } from './Make';
 import { Badge } from './Badge';
 
-type M = { denied: string[]; user_id: string; role: string; muted: boolean; online: boolean; profiles: { username: string } };
+type M = { denied: string[]; user_id: string; role: string; muted: boolean; online: boolean; profiles: { username: string; verified?: boolean } };
 type Room = { id: string; kind: string; about: string | null; locked: boolean; public: boolean; link: string | null; count: number; members: M[] };
 export default function Group({ room, me, edit, profile }: { room: Room; me: string; edit: () => void; profile: (u: string) => void }) {
   const [menu, setMenu] = useState('');
@@ -22,7 +22,7 @@ export default function Group({ room, me, edit, profile }: { room: Room; me: str
   const item = (label: string, action: string, user: string) => <button onClick={() => act('moderate', { user, action })}>{tr(label)}</button>;
   const list = <>{room.members.map(m => <div key={m.user_id}>
     <div className="member">
-      <button className="row" onClick={() => profile(m.profiles.username)}><span><b>{m.profiles.username}<Badge user={m.profiles.username} />{m.online && <span className="dot" />}</b>
+      <button className="row" onClick={() => profile(m.profiles.username)}><span><b>{m.profiles.username}<Badge user={m.profiles.username} verified={m.profiles.verified} />{m.online && <span className="dot" />}</b>
         <small>{m.role === 'owner' ? tr('مالک') : m.role === 'admin' ? tr('ادمین') : m.muted ? tr('ارسال بسته') : tr('عضو')}</small></span></button>
       {admin && m.user_id !== me && m.role !== 'owner' && (owner || m.role === 'member') && <button aria-label="more" onClick={() => setMenu(menu === m.user_id ? '' : m.user_id)}><MoreVertical size={20} /></button>}
     </div>

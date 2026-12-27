@@ -9,7 +9,7 @@ import Attachment from './File';
 import { ask, copy } from './dialog';
 import { Pencil, Settings, User, MessageCircle, Lock, Bell, BellOff, Database, Folder, Laptop, Camera, ArrowRight, MoreVertical, Search, Share2, Users, Megaphone, UserPlus, Link, Bookmark, Globe } from 'lucide-react';
 
-export type Me = { username: string; display: string | null; bio: string | null; avatar: string | null; hide: boolean };
+export type Me = { username: string; display: string | null; bio: string | null; avatar: string | null; hide: boolean; verified: boolean };
 type Props = { page: string; go: (p: string) => void; contacts: { username: string; name: string; status: string; pic: ReactNode; open: () => void }[];
   light: boolean; toggle: () => void; size: number; setSize: (n: number) => void; password: () => void; logout: () => void; make: (k: string) => void; start: (u: string) => void; join: (id: string) => void };
 
@@ -196,7 +196,7 @@ export default function Pages(p: Props) {
       <div className="hero big">
         {settings ? <label className="photo">{me.avatar ? <img src={me.avatar} alt={tr('عکس پروفایل')} /> : <i>{me.username[0].toUpperCase()}</i>}{settings && <em><Camera size={18} /></em>}{picker}</label> : <div className="photo" onClick={() => setView(true)}>{me.avatar ? <img src={me.avatar} alt="" /> : <i>{me.username[0].toUpperCase()}</i>}</div>}
         {view && <Photos owner={me.username} mine close={() => { setView(false); load(); }} />}
-        <h2>{me.display || me.username}<Badge user={me.username} /></h2><small>{settings ? <bdi>@{me.username}</bdi> : tr('آنلاین')}</small>
+        <h2>{me.display || me.username}<Badge user={me.username} verified={me.verified} /></h2><small>{settings ? <bdi>@{me.username}</bdi> : tr('آنلاین')}</small>
       </div>
       {error && <p role="alert">{tr(error)}</p>}
       {settings ? <>
