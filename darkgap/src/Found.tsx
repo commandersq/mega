@@ -22,7 +22,7 @@ export default function Found(p: { name: string; close: () => void; message: (u:
   if (r?.type === 'user') {
     const u = p.find(r.username!);
     const status = presenceLabel({ banned:r.banned || r.i_blocked || r.blocked_me, hide:r.hide, online:r.online, seen:r.seen, presence_mode:r.presence_mode });
-    return <div className="maker"><UserProfile id={u.dm ?? r.dm ?? r.id ?? r.username!} targetUserId={r.id} botUserId={r.bot ? r.id : undefined} name={r.title} status={status} online={!!r.online} hide={r.hide || r.i_blocked || r.blocked_me} presenceMode={r.presence_mode} banner={r.banner} bot={r.bot} pic={pic(r)} username={r.username} bio={r.about} verified={r.verified} banned={r.banned} msgs={msgs} groups={u.groups}
+    return <div className="maker"><UserProfile id={u.dm ?? r.dm ?? r.id ?? r.username!} targetUserId={r.id} botUserId={r.bot ? r.id : undefined} name={r.title} status={status} online={!!r.online} hide={r.hide || r.i_blocked || r.blocked_me} presenceMode={r.presence_mode} banner={r.banner} bot={r.bot} pic={pic(r)} username={r.username} bio={r.about} verified={r.verified} banned={r.banned} msgs={[]} groups={u.groups}
       open={id => { p.close(); p.enter(id, true); }} message={() => { p.close(); p.message(r.username!); }} close={p.close}
       blocked={r.i_blocked} mediaUserId={r.id} /></div>;
   }
