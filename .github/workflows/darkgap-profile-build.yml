@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - darkgap-profile-performance
+      - integrate-darkgap
   pull_request:
     branches:
       - integrate-darkgap
