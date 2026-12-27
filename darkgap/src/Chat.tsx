@@ -15,10 +15,10 @@ import { Player, mb } from './Audio';
 import { askDelete } from './dialog';
 import Group from './Group';
 import Attachment from './File';
-import Pages, { UserProfile, pref, presenceLabel, presenceTone } from './Pages';
+import Pages, { UserProfile, pref } from './Pages';
 import { MessageCircle, Users, Settings, CircleUser, Search, Paperclip, Mic, Square, SendHorizontal, Check, ArrowRight, PenLine, ArrowUp, ChevronDown, ChevronUp, Reply, Copy, Forward, Pin, Trash2, Pencil, CheckCheck, X } from 'lucide-react';
 
-type Room = { id: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; hide: boolean; i_blocked: boolean; blocked_me: boolean; presence_mode: 'online' | 'offline' | 'dnd'; custom_status: string | null; banner: string | null; online: boolean; bot: boolean; monthly: number | null; denied: string[]; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean; hide: boolean; custom_status: string | null; presence_mode: 'online' | 'offline' | 'dnd' } }[] };
+type Room = { id: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; hide: boolean; i_blocked: boolean; blocked_me: boolean; presence_mode: 'online' | 'offline' | 'dnd'; banner: string | null; online: boolean; bot: boolean; monthly: number | null; denied: string[]; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean; hide: boolean; presence_mode: 'online' | 'offline' | 'dnd' } }[] };
 type Msg = { id: string; sender: string; body: string; created_at: string; edited_at: string | null; reply_to: string | null; buttons: [string, string][][] | null; file_id: string | null; album: string | null; size: number | null; duration: number | null; file_name: string | null; reactions: Record<string, string>; forwarded: string | null };
 
 const emojis = raw.trim().split(/\s+/);
@@ -243,11 +243,8 @@ export default function Chat({ me }: { me: string }) {
   const photo = (r: Room) => r.kind === 'dm' ? r.members.find(m => m.user_id !== me)?.profiles.avatar : r.avatar;
   const contacts = rooms.filter(r => r.kind === 'dm').map(r => {
     const m = r.members.find(x => x.user_id !== me)!;
-    const tone = presenceTone({ online:m.online, hide:m.hide || m.i_blocked || m.blocked_me, presence_mode:m.presence_mode, banned:m.profiles.banned || m.i_blocked || m.blocked_me });
-    return { username:m.profiles.username, name:name(r),
-      pic:avatar(name(r),photo(r)),
-      customStatus:m.custom_status, online:m.online, statusTone:tone, open:() => { setPage('chats'); pick(r.id); },
-      status:m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : presenceLabel({online:m.online,hide:m.hide,presence_mode:m.presence_mode,seen:m.seen,banned:m.profiles.banned || m.i_blocked || m.blocked_me}) };
+    return { username:m.profiles.username, name:name(r), pic:avatar(name(r),photo(r)),
+      open:() => { setPage('chats'); pick(r.id); } };
   });
   const logout = () => call('logout').finally(() => { localStorage.removeItem('dg'); location.reload(); });
   const channelReadOnly = !owner && (room?.kind === 'channel' || (room?.kind === 'group' && (room.locked || !!myRole?.muted)));
@@ -255,14 +252,14 @@ export default function Chat({ me }: { me: string }) {
 
   const other = room?.kind === 'dm' ? room.members.find(m => m.user_id !== me) : undefined;
   const blockState = other ? { iBlocked:other.i_blocked, blockedMe:other.blocked_me } : { iBlocked:false, blockedMe:false };
-  const status = !room ? '' : other?.bot ? `${other.monthly} ${tr('کاربر ماهانه')}` : typing === room.id ? tr('در حال تایپ…') : other ? presenceLabel({online:other.online,hide:other.hide,presence_mode:other.presence_mode,seen:other.seen,banned:other.profiles.banned || other.i_blocked || other.blocked_me})
+  const status = !room ? '' : other?.bot ? `${other.monthly} ${tr('کاربر ماهانه')}` : typing === room.id ? tr('در حال تایپ…')
     : room.kind === 'saved' ? '' : `${room.count} ${tr('عضو')}`;
 
   const shared = (u: string) => rooms.filter(r => r.kind === 'group' && r.members.some(m => m.profiles.username === u)).map(r => ({ id: r.id, name: name(r) }));
   const find = (u: string) => {
     const dm = rooms.find(r => r.kind === 'dm' && r.members.some(m => m.profiles.username === u && m.user_id !== me));
     const m = rooms.flatMap(r => r.members).find(x => x.profiles.username === u);
-    return { dm:dm?.id, groups:shared(u), status:!m ? '' : m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : presenceLabel({online:m.online,hide:m.hide,presence_mode:m.presence_mode,seen:m.seen,banned:m.profiles.banned || m.i_blocked || m.blocked_me}) };
+    return { dm:dm?.id, groups:shared(u), status:'' };
   };
   const chosen = msgs.filter(m => picked.includes(m.id));
   const removeAll = () => askDelete(tr('این پیام‌ها حذف شوند؟'), chosen.every(m => m.sender === me || owner) ? tr('برای بقیه هم حذف شود') : undefined).then(async r => { if (r === null) return; for (const m of chosen) await remove(m, r === 'all'); setPicked([]); });
@@ -307,7 +304,6 @@ export default function Chat({ me }: { me: string }) {
           <button key={r.id} className={r.id === active || chats.includes(r.id) ? 'row on' : 'row'} {...press(r.id)}>
             {avatar(name(r), photo(r))}
             <span><b className="chat-name-line"><span className="chat-name-text">{name(r)}</span><Badge user={r.kind === 'dm' ? r.members.find(x => x.user_id !== me)?.profiles.username : r.link} verified={r.kind === 'dm' ? r.members.find(x => x.user_id !== me)?.profiles.verified : false} />
-              {r.kind === 'dm' && r.members.find(x => x.user_id !== me)?.custom_status && <small className="status-chip">{presenceTone({online:r.members.find(x => x.user_id !== me)?.online,hide:r.members.find(x => x.user_id !== me)?.hide || r.members.find(x => x.user_id !== me)?.i_blocked || r.members.find(x => x.user_id !== me)?.blocked_me,presence_mode:r.members.find(x => x.user_id !== me)?.presence_mode}) !== 'none' && <i className={'chat-status-dot ' + presenceTone({online:r.members.find(x => x.user_id !== me)?.online,hide:r.members.find(x => x.user_id !== me)?.hide || r.members.find(x => x.user_id !== me)?.i_blocked || r.members.find(x => x.user_id !== me)?.blocked_me,presence_mode:r.members.find(x => x.user_id !== me)?.presence_mode})} />}{r.members.find(x => x.user_id !== me)?.custom_status}</small>}
             </b><small dir="auto">{r.last?.body ?? tr('هنوز پیامی نیست')}</small></span>
             {r.last && <time>{time(r.last.at)}{r.unread > 0 && <em>{r.unread}</em>}</time>}
           </button>
@@ -335,16 +331,14 @@ export default function Chat({ me }: { me: string }) {
             <button className="icon back" aria-label={tr('بازگشت')} onClick={() => setActive('')}><ArrowRight /></button>
             <button className="title" onClick={() => setInfo(!info)}>
               {avatar(name(room), photo(room))}
-              <span><b className="chat-name-line"><span className="chat-name-text">{name(room)}</span><Badge user={other?.profiles.username ?? room.link} verified={other?.profiles.verified} />
-                {other?.custom_status && <small className="status-chip">{presenceTone({online:other.online,hide:other.hide || other.i_blocked || other.blocked_me,presence_mode:other.presence_mode,banned:other.profiles.banned || other.i_blocked || other.blocked_me}) !== 'none' && <i className={'chat-status-dot ' + presenceTone({online:other.online,hide:other.hide || other.i_blocked || other.blocked_me,presence_mode:other.presence_mode,banned:other.profiles.banned || other.i_blocked || other.blocked_me})} />}{other.custom_status}</small>}
-              </b><small>{status}</small></span>
+              <span><b>{name(room)}<Badge user={other?.profiles.username ?? room.link} verified={other?.profiles.verified} /></b><small>{status}</small></span>
             </button>
             {finding && <input className="pill find" autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={tr('جستجو')} />}
             <button className="icon" aria-label={tr('جستجو')} onClick={() => { setFinding(!finding); setQuery(''); }}><Search size={21} /></button>
           </header>
           {info && <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id}
             targetUserId={other?.user_id} botUserId={other?.bot ? other.user_id : undefined} name={name(room)} status={status}
-            online={other?.online} hide={other?.hide || other?.i_blocked || other?.blocked_me} presenceMode={other?.presence_mode} customStatus={other?.custom_status} banner={other?.banner}
+            online={other?.online} hide={other?.hide || other?.i_blocked || other?.blocked_me} presenceMode={other?.presence_mode} banner={other?.banner}
             pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio}
             verified={other?.profiles.verified} banned={other?.profiles.banned} bot={other?.bot}
             canManagePhotos={!!room && (room.kind === 'group' || room.kind === 'channel') && room.members.some(m => m.user_id === me && m.role === 'owner')}
@@ -378,7 +372,6 @@ export default function Chat({ me }: { me: string }) {
                   }}>
                   {room.kind === 'group' && m.sender !== me && <b className="who" onClick={e => { e.stopPropagation(); const u = who(m.sender); if (u) setMention(u); }}>
                     {who(m.sender)}<Badge user={who(m.sender)} verified={room.members.find(x => x.user_id === m.sender)?.profiles.verified} />
-                    {(() => { const member = room.members.find(x => x.user_id === m.sender); return member?.custom_status && <small className="status-chip">{presenceTone({online:member.online,hide:member.hide,presence_mode:member.presence_mode}) !== 'none' && <i className={'chat-status-dot ' + presenceTone({online:member.online,hide:member.hide,presence_mode:member.presence_mode})} />}{member.custom_status}</small>; })()}
                   </b>}
                   {m.forwarded && <b>{tr('فوروارد از')} {m.forwarded}</b>}
                   {m.reply_to && <blockquote dir="auto">{msgs.find(x => x.id === m.reply_to)?.body.slice(0, 80) ?? tr('پیام قدیمی‌تر')}</blockquote>}
