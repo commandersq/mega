@@ -1,0 +1,448 @@
+import express from 'express';
+import { createServer } from 'http';
+import { Server } from 'socket.io';
+import pg from 'pg';
+import { setup, link, gc, backfill } from './uploads.js';
+import { QUOTA } from './storage.js';
+import { official, RESERVED } from './official.js';
+import { isProtected, onText, onButton } from './bot.js';
+pg.types.setTypeParser(20, Number);
+import bcrypt from 'bcryptjs';
+import { randomBytes, randomUUID, createHash } from 'crypto';
+import { readFile, writeFile, unlink, mkdir } from 'fs/promises';
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'fs';
+
+const db = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgresql://localhost/darkgap' });
+await db.query(readFileSync('schema.sql', 'utf8'));
+await mkdir('uploads', { recursive: true });
+const q = async (sql, v) => (await db.query(sql, v)).rows;
+const hash = t => createHash('sha256').update(String(t)).digest('hex');
+class Bad extends Error {}
+const EMOJI = readFileSync('src/emoji.txt', 'utf8').trim().split(/\s+/);
+
+const app = express();
+if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY);
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'" });
+  next();
+});
+app.use(express.json({ limit: '2kb' }), express.static('dist'));
+setup(app, async (sql, v) => (await db.query(sql, v)).rows, hash);
+await backfill(async (sql, v) => (await db.query(sql, v)).rows);
+setInterval(() => gc(q).catch(e => console.error(e.message)), 600000);
+const tries = new Map();
+setInterval(() => tries.clear(), 60000);
+app.post('/api/auth', async (req, res) => {
+  try {
+    const n = (tries.get(req.ip) || 0) + 1; tries.set(req.ip, n);
+    if (n > 10) return res.status(429).json({ error: 'تلاش زیاد؛ یک دقیقه صبر کنید' });
+    const { username, password, signup } = req.body;
+    if (!/^[a-z0-9_]{3,24}$/.test(username) || typeof password !== 'string' || password.length < 8 || password.length > 72)
+      return res.status(400).json({ error: 'نام کاربری یا رمز نامعتبر است' });
+    let [u] = await q('select * from users where username=$1', [username]);
+    if (signup) {
+      if (RESERVED.includes(username) || u || (await q('select 1 from chats where link=$1', [username])).length) return res.status(400).json({ error: 'این نام کاربری گرفته شده' });
+      [u] = await q('insert into users(username,pass) values($1,$2) returning *', [username, await bcrypt.hash(password, 10)]);
+    } else if (!u || !(await bcrypt.compare(password, u.pass))) return res.status(401).json({ error: 'نام کاربری یا رمز اشتباه است' });
+    const token = randomBytes(32).toString('hex');
+    await q('insert into sessions(token,user_id,ua,ip) values($1,$2,$3,$4)', [hash(token), u.id, String(req.get('user-agent') || '').slice(0, 300), req.ip]);
+    res.json({ token });
+  } catch { res.status(500).json({ error: 'خطای سرور' }); }
+});
+
+const http = createServer(app);
+const io = new Server(http, { maxHttpBufferSize: 1e6 });
+io.use(async (s, next) => {
+  try {
+    s.data.token = hash(s.handshake.auth.token);
+    const [r] = await q('select user_id,id from sessions where token=$1 and expires>now()', [s.data.token]);
+    if (!r) return next(new Error('unauthorized'));
+    s.data.me = r.user_id; s.data.sid = r.id; next();
+  } catch { next(new Error('server')); }
+});
+
+const role = async (chat, me) => {
+  const [r] = await q('select m.role,m.muted,m.denied,c.kind,c.locked from members m join chats c on c.id=m.chat_id where chat_id=$1 and user_id=$2', [chat, me]);
+  if (!r) throw new Bad('دسترسی ندارید');
+  return r;
+};
+const canPost = async (chat, me) => {
+  const r = await role(chat, me);
+  if (r.kind === 'dm' && (await q('select 1 from blocks b join members m on m.chat_id=$1 and m.user_id<>$2 where (b.user_id=$2 and b.blocked=m.user_id) or (b.blocked=$2 and b.user_id=m.user_id)', [chat, me])).length) throw new Bad('ارسال پیام برای شما بسته است');
+  if (r.kind === 'channel' && r.role === 'member') throw new Bad('فقط مدیر کانال');
+  if (r.kind === 'group' && r.role === 'member' && (r.locked || r.muted)) throw new Bad('ارسال پیام برای شما بسته است');
+};
+const can = (r, perm) => r.role === 'owner' || (r.role === 'admin' && !r.denied.includes(perm));
+const need = (r, perm) => { if (!can(r, perm)) throw new Bad('مجاز نیست'); };
+const log = (chat, me, action, target = null) => q('insert into audit(chat_id,actor,action,target) values($1,$2,$3,$4)', [chat, me, action, target]);
+const ensureSaved = async me => {
+  const [c] = await q("insert into chats(kind,pair) values('saved',$1) on conflict(pair) do update set pair=excluded.pair returning id", [me + ',' + me]);
+  await q("insert into members(chat_id,user_id,role) values($1,$2,'owner') on conflict(chat_id,user_id) do update set closed=false, archived=false", [c.id, me]);
+};
+let localNoticeId = 1000;
+const notify = async (chat, sender = null, isMessage = false) => {
+  const members = await q(`select m.user_id from members m
+    where m.chat_id=$1 and exists(select 1 from sessions s where s.user_id=m.user_id and s.expires>now())`, [chat]);
+  for (const m of members) {
+    io.to(m.user_id).emit('changed');
+    if (isMessage && m.user_id !== sender && !io.sockets.adapter.rooms.has(m.user_id)
+      && process.env.DARKGAP_TERMUX_NOTIFICATIONS !== '0') {
+      const notice = spawn('termux-notification', [
+        '--title', 'DarkGap', '--content', 'پیام جدید دریافت شد',
+        '--id', String(++localNoticeId), '--priority', 'high'
+      ], { stdio: 'ignore' });
+      notice.on('error', () => {});
+    }
+  }
+};
+const join = (c, u, r = 'member') => q('insert into members(chat_id,user_id,role) values($1,$2,$3) on conflict(chat_id,user_id) do nothing', [c, u, r]);
+const add = async (me, a, file) => {
+  await canPost(a.chat, me);
+  if (a.reply && !(await q('select 1 from messages where id=$1 and chat_id=$2', [a.reply, a.chat])).length) throw new Bad('پیام پیدا نشد');
+  await q('insert into messages(chat_id,sender,body,reply_to,file_id,file_name,album,size,duration) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+    [a.chat, me, a.body, a.reply || null, file, file ? a.name : null, a.album || null, a.size ?? null, a.duration ?? null]);
+  await q('update members set closed=false where chat_id=$1', [a.chat]);
+  await notify(a.chat, me, true);
+};
+
+const wipe = async chat => {
+  const members = await q('select user_id from members where chat_id=$1', [chat]);
+  await q('delete from photos where owner=$1', [chat]);
+  await q('delete from chats where id=$1', [chat]);
+  await gc(q);
+  for (const m of members) io.to(m.user_id).emit('changed');
+};
+
+const api = {
+  sessions: async (me, a, s) => (await q('select id,ua,ip,created,active from sessions where user_id=$1 and expires>now() order by active desc', [me])).map(x => ({ ...x, current: x.id === s.data.sid })),
+  async endSession(me, { id }) {
+    const [x] = await q('delete from sessions where id=$1 and user_id=$2 returning id', [id, me]);
+    if (x) io.in('s:' + x.id).disconnectSockets(true);
+  },
+  async setPerm(me, { chat, user, perm, on }) {
+    if ((await role(chat, me)).role !== 'owner' || !['delete', 'invite', 'kick', 'ban', 'mute', 'info', 'pin'].includes(perm)) throw new Bad('مجاز نیست');
+    await q("update members set denied=case when $4 then array_remove(denied,$3) else array_append(array_remove(denied,$3),$3) end where chat_id=$1 and user_id=$2 and role='admin'", [chat, user, perm, !!on]);
+    await log(chat, me, (on ? 'allow ' : 'deny ') + perm, user); await notify(chat);
+  },
+  async audit(me, { chat }) {
+    if ((await role(chat, me)).role === 'member') throw new Bad('مجاز نیست');
+    return q('select l.id,l.action,l.at,a.username actor,t.username target from audit l join users a on a.id=l.actor left join users t on t.id=l.target where chat_id=$1 order by l.at desc limit 50', [chat]);
+  },
+  rooms: async me => (await q(`select c.id,c.kind,c.title,c.about,c.avatar,c.locked,(select archived from members where chat_id=c.id and user_id=$1) archived,(select closed from members where chat_id=c.id and user_id=$1) closed,c.pinned,(select body from messages where id=c.pinned) pinned_body,c.public,c.link,(select json_agg(json_build_object('user_id',u.id,'role',m.role,'muted',m.muted,'bot',u.bot,'monthly',case when u.bot then (select count(distinct x.user_id) from members x join members b on b.chat_id=x.chat_id and b.user_id=u.id join chats d on d.id=x.chat_id and d.kind='dm' where x.user_id<>u.id and exists(select 1 from sessions z where z.user_id=x.user_id and z.active>now()-interval '30 days')) end,'denied',m.denied,'read_at',m.read_at,'seen',u.seen,'hide',u.hide,'profiles',json_build_object('username',u.username,'display',u.display,'bio',u.bio,'avatar',u.avatar)))
+    from members m join users u on u.id=m.user_id where m.chat_id=c.id) members,
+    (select json_build_object('body',body,'at',created_at) from messages where chat_id=c.id and created_at>(select gone from members where chat_id=messages.chat_id and user_id=$1) and not exists(select 1 from hidden h where h.message_id=messages.id and h.user_id=$1) order by created_at desc limit 1) last,
+    (select count(*)::int from messages x join members me on me.chat_id=x.chat_id and me.user_id=$1 where x.chat_id=c.id and x.sender<>$1 and x.created_at>me.read_at) unread
+    from chats c where exists(select 1 from members where chat_id=c.id and user_id=$1)
+    order by coalesce((select max(created_at) from messages where chat_id=c.id),c.created_at) desc`, [me])).map(r => ({ ...r, count: r.members.length, members: r.members.filter(m => r.kind !== 'channel' || m.role !== 'member' || m.user_id === me || r.members.some(x => x.user_id === me && x.role !== 'member')).map(m => ({ ...m, seen: m.hide ? null : m.seen, online: !m.hide && io.sockets.adapter.rooms.has(m.user_id) })) })),
+  me: async me => (await q('select username,display,bio,avatar,hide from users where id=$1', [me]))[0],
+  async profile(me, { display, bio, avatar, hide }) {
+    if (avatar && (typeof avatar !== 'string' || avatar.length > 150000 || !avatar.startsWith('data:image/jpeg;base64,'))) throw new Bad('عکس نامعتبر است');
+    await q('update users set display=$1,bio=$2,avatar=$3,hide=$4 where id=$5', [String(display || '').trim().slice(0, 40) || null, String(bio || '').trim().slice(0, 140) || null, avatar || null, !!hide, me]);
+    await q('insert into photos(owner,data) select $1::uuid,$2::text where $2::text is not null and not exists(select 1 from photos where owner=$1::uuid and data=$2::text)', [me, avatar || null]);
+    await presence(me);
+  },
+  devices: async me => (await q('select count(*)::int n from sessions where user_id=$1 and expires>now()', [me]))[0].n,
+  storage: async me => ({ quota: QUOTA, ...(await q('select coalesce(sum(size),0)::bigint used, count(*)::int n from files where owner=$1', [me]))[0] }),
+  async endOthers(me, a, s) {
+    await q('delete from sessions where user_id=$1 and token<>$2', [me, s.data.token]);
+    for (const o of await io.in(me).fetchSockets()) if (o.id !== s.id) o.disconnect(true);
+    return 1;
+  },
+  async pin(me, { id }) {
+    const [m] = await q('select chat_id from messages where id=$1', [id]);
+    if (!m) throw new Bad('پیام پیدا نشد');
+    await canPost(m.chat_id, me);
+    const r = await role(m.chat_id, me);
+    if (r.kind === 'group' || r.kind === 'channel') need(r, 'pin');
+    await q('update chats set pinned=case when pinned=$1 then null else $1 end where id=$2', [id, m.chat_id]);
+    await notify(m.chat_id);
+  },
+  async resolve(me, { id }) {
+    const name = String(id).replace(/^@/, '').toLowerCase();
+    const [u] = await q('select username,coalesce(display,username) title,bio about,avatar from users where username=$1', [name]);
+    if (u) return { type: 'user', ...u };
+    const [c] = await q('select id,kind,title,about,avatar,(select count(*)::int from members where chat_id=chats.id) count,exists(select 1 from members where chat_id=chats.id and user_id=$2) as member from chats where (public and link=$1) or (kind=\'channel\' and id::text=$1)', [name, me]);
+    return c ? { type: 'chat', ...c } : null;
+  },
+  async tracks(me, { chat }) {
+    await role(chat, me);
+    return q("select id,file_name from messages where chat_id=$1 and created_at>(select gone from members where chat_id=messages.chat_id and user_id=$2) and file_id is not null and file_name ~* '\\.(mp3|m4a|ogg|wav|weba|aac|flac)$' and not exists(select 1 from hidden h where h.message_id=messages.id and h.user_id=$2) order by created_at", [chat, me]);
+  },
+  async photos(me, { owner }) {
+    const [u] = await q('select id from users where username=$1', [String(owner)]);
+    const id = u?.id ?? owner;
+    if (!u && !(await q('select 1 from chats where id=$1 and (public or exists(select 1 from members where chat_id=chats.id and user_id=$2))', [id, me])).length) throw new Bad('دسترسی ندارید');
+    return q('select id,data from photos where owner=$1 order by created_at desc limit 20', [id]);
+  },
+  async delPhoto(me, { id }) {
+    const [p] = await q('delete from photos where id=$1 and owner=$2 returning data', [id, me]);
+    if (!p) throw new Bad('مجاز نیست');
+    await q('update users set avatar=(select data from photos where owner=$1 order by created_at desc limit 1) where id=$1', [me]);
+    await presence(me);
+  },
+  async archive(me, { ids, on }) {
+    for (const id of ids) if (on && await isProtected(q, id)) throw new Bad('این گفتگو قابل حذف، بایگانی یا ترک نیست');
+    await q('update members set archived=$1 where user_id=$2 and chat_id=any($3::uuid[]) and chat_id not in (select id from chats where kind=\'saved\')', [!!on, me, ids]);
+    io.to(me).emit('changed');
+  },
+  async chatDelete(me, { ids, all }) {
+    if (!Array.isArray(ids)) throw new Bad('ورودی نامعتبر');
+    const rows = [];
+    for (const id of ids.slice(0, 50)) {
+      const r = await role(id, me);
+      if (await isProtected(q, id)) throw new Bad('این گفتگو قابل حذف، بایگانی یا ترک نیست');
+      if (r.kind === 'saved' || (r.kind !== 'dm' && r.role === 'owner')) throw new Bad('چتی که مالک آن هستید از اینجا پاک نمی‌شود');
+      rows.push({ id, ...r });
+    }
+    for (const r of rows) {
+      if (r.kind === 'dm' && all) await wipe(r.id);
+      else if (r.kind === 'dm') await q('update members set gone=now(), read_at=now(), closed=true, archived=false where chat_id=$1 and user_id=$2', [r.id, me]);
+      else { await q('delete from members where chat_id=$1 and user_id=$2', [r.id, me]); await notify(r.id); }
+    }
+    io.to(me).emit('changed');
+  },
+  async destroy(me, { chat }) {
+    if (await isProtected(q, chat)) throw new Bad('این گفتگو قابل حذف، بایگانی یا ترک نیست');
+    const r = await role(chat, me);
+    if (r.role !== 'owner' || (r.kind !== 'group' && r.kind !== 'channel')) throw new Bad('مجاز نیست');
+    await wipe(chat);
+  },
+  async read(me, { chat }) {
+    const r = await q('update members set read_at=now() where chat_id=$1 and user_id=$2 and read_at<(select max(created_at) from messages where chat_id=$1 and sender<>$2) returning 1', [chat, me]);
+    if (r.length) await notify(chat);
+  },
+  async typing(me, { chat }) {
+    await role(chat, me);
+    for (const m of await q('select user_id from members where chat_id=$1 and user_id<>$2', [chat, me])) io.to(m.user_id).emit('typing', { chat, user: me });
+  },
+  async react(me, { id, emoji }) {
+    if (!EMOJI.includes(emoji)) throw new Bad('نامعتبر');
+    const [m] = await q('select chat_id from messages where id=$1', [id]);
+    if (!m) throw new Bad('پیام پیدا نشد');
+    await role(m.chat_id, me);
+    await q('update messages set reactions=case when reactions->>$2::text=$3::text then reactions-$2::text else reactions||jsonb_build_object($2::text,$3::text) end where id=$1', [id, me, emoji]);
+    await notify(m.chat_id);
+  },
+  async forward(me, { id, chat }) {
+    const [m] = await q('select m.*,u.username from messages m join users u on u.id=m.sender where m.id=$1', [id]);
+    if (!m) throw new Bad('پیام پیدا نشد');
+    await role(m.chat_id, me); await canPost(chat, me);
+    const parts = m.album ? await q('select * from messages where album=$1 and chat_id=$2 order by created_at', [m.album, m.chat_id]) : [m];
+    const album = m.album ? randomUUID() : null;
+    for (const x of parts) await q('insert into messages(chat_id,sender,body,file_id,file_name,forwarded,album,size,duration) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [chat, me, x.body, x.file_id, x.file_name, m.forwarded || m.username, album, x.size, x.duration]);
+    await notify(chat);
+  },
+  async invite(me, { chat, name }) {
+    const r = await role(chat, me);
+    if (r.kind !== 'group' || !can(r, 'invite')) throw new Bad('فقط مدیر گروه');
+    if ((await q('select 1 from bans b join users u on u.id=b.user_id where b.chat_id=$1 and u.username=$2', [chat, String(name).toLowerCase()])).length) throw new Bad('این کاربر بن شده است');
+    const [u] = await q('select id from users where username=$1', [String(name).toLowerCase()]);
+    if (!u) throw new Bad('کاربر پیدا نشد');
+    await join(chat, u.id); await notify(chat);
+  },
+  async moderate(me, { chat, user, action }) {
+    const r = await role(chat, me);
+    const [t] = await q('select role from members where chat_id=$1 and user_id=$2', [chat, user]);
+    if ((r.kind !== 'group' && r.kind !== 'channel') || r.role === 'member' || user === me) throw new Bad('مجاز نیست');
+    if (t && (t.role === 'owner' || (t.role === 'admin' && r.role !== 'owner'))) throw new Bad('مجاز نیست');
+    if (action !== 'unban' && !t) throw new Bad('کاربر پیدا نشد');
+    if ((action === 'admin' || action === 'unadmin') && r.role !== 'owner') throw new Bad('مجاز نیست');
+    const perm = { kick: 'kick', ban: 'ban', unban: 'ban', mute: 'mute', unmute: 'mute' }[action];
+    if (perm) need(r, perm);
+    const v = [chat, user];
+    if (action === 'admin' || action === 'unadmin') await q('update members set role=$3, muted=false, denied=\'{}\' where chat_id=$1 and user_id=$2', [...v, action === 'admin' ? 'admin' : 'member']);
+    else if (action === 'mute' || action === 'unmute') await q('update members set muted=$3 where chat_id=$1 and user_id=$2', [...v, action === 'mute']);
+    else if (action === 'unban') await q('delete from bans where chat_id=$1 and user_id=$2', v);
+    else if (action === 'kick' || action === 'ban') {
+      if (action === 'ban') await q('insert into bans values($1,$2) on conflict do nothing', v);
+      await q('delete from members where chat_id=$1 and user_id=$2', v);
+      io.to(user).emit('changed');
+    } else throw new Bad('نامعتبر');
+    await log(chat, me, action, user);
+    await notify(chat);
+  },
+  async banned(me, { chat }) {
+    need(await role(chat, me), 'ban');
+    return q('select u.id,u.username from bans b join users u on u.id=b.user_id where b.chat_id=$1', [chat]);
+  },
+  async lock(me, { chat, locked }) {
+    const r = await role(chat, me);
+    if (r.kind !== 'group' || !can(r, 'mute')) throw new Bad('فقط مدیر گروه');
+    await log(chat, me, locked ? 'lock' : 'unlock');
+    await q('update chats set locked=$1 where id=$2', [!!locked, chat]); await notify(chat);
+  },
+  async leave(me, { chat }) {
+    if (await isProtected(q, chat)) throw new Bad('این گفتگو قابل حذف، بایگانی یا ترک نیست');
+    const r = await role(chat, me);
+    if (r.kind !== 'group' && r.kind !== 'channel') throw new Bad('فقط گروه و کانال');
+    if (r.kind === 'channel' && r.role === 'owner') throw new Bad('مدیر کانال نمی‌تواند خارج شود');
+    await q('delete from members where chat_id=$1 and user_id=$2', [chat, me]);
+    if (r.role === 'owner') await q("update members set role='owner' where chat_id=$1 and user_id=(select user_id from members where chat_id=$1 order by (role='admin') desc limit 1)", [chat]);
+    io.to(me).emit('changed'); await notify(chat);
+  },
+  async password(me, { old, next }, s) {
+    const [u] = await q('select pass from users where id=$1', [me]);
+    if (typeof next !== 'string' || next.length < 8 || next.length > 72) throw new Bad('رمز تازه باید ۸ تا ۷۲ نویسه باشد');
+    if (!(await bcrypt.compare(String(old), u.pass))) throw new Bad('رمز فعلی اشتباه است');
+    await q('update users set pass=$1 where id=$2', [await bcrypt.hash(next, 10), me]);
+    await q('delete from sessions where user_id=$1 and token<>$2', [me, s.data.token]);
+    for (const other of await io.in(me).fetchSockets()) if (other.id !== s.id) other.disconnect(true);
+  },
+  async msgs(me, a) {
+    await role(a.chat, me);
+    return (await q('select * from messages where chat_id=$1 and created_at>(select gone from members where chat_id=messages.chat_id and user_id=$2) and not exists(select 1 from hidden h where h.message_id=messages.id and h.user_id=$2) order by created_at desc limit 200', [a.chat, me])).reverse();
+  },
+  async start(me, { names, title }) {
+    if (!Array.isArray(names)) throw new Bad('ورودی نامعتبر');
+    const wanted = [...new Set(names)];
+    const ids = (wanted.length ? await q('select id from users where username=any($1)', [wanted]) : []).map(u => u.id);
+    if (names.length && ids.length !== wanted.length) throw new Bad('کاربر پیدا نشد');
+    title = String(title || '').trim().slice(0, 60) || null;
+    if (!title && ids.length > 1) throw new Bad('برای گروه نام بنویسید');
+    const other = ids[0] || me;
+    const kind = title ? 'group' : other === me ? 'saved' : 'dm';
+    const pair = title ? null : [me, other].sort().join();
+    const [c] = await q('insert into chats(kind,title,pair) values($1,$2,$3) on conflict(pair) do update set pair=excluded.pair returning id', [kind, title, pair]);
+    await join(c.id, me, 'owner');
+    for (const id of title ? ids : [other]) await join(c.id, id);
+    await notify(c.id); return c.id;
+  },
+  async channel(me, { name }) {
+    const [c] = await q("insert into chats(kind,title) values('channel',$1) returning id", [String(name).slice(0, 60)]);
+    await join(c.id, me, 'owner'); return c.id;
+  },
+  publics: () => q("select id,title,about,avatar from chats where kind='channel' and public order by created_at desc limit 50"),
+  async setChat(me, { chat, name, about, avatar }) {
+    const r = await role(chat, me);
+    if (!can(r, 'info') || (r.kind !== 'group' && r.kind !== 'channel')) throw new Bad('فقط مدیر');
+    await log(chat, me, 'info');
+    if (avatar && (typeof avatar !== 'string' || avatar.length > 150000 || !avatar.startsWith('data:image/jpeg;base64,'))) throw new Bad('عکس نامعتبر است');
+    await q('update chats set title=$1,about=$2,avatar=$3 where id=$4', [String(name || '').trim().slice(0, 60) || 'بی‌نام', String(about || '').slice(0, 200), avatar || null, chat]);
+    await q('insert into photos(owner,data) select $1::uuid,$2::text where $2::text is not null and not exists(select 1 from photos where owner=$1::uuid and data=$2::text)', [chat, avatar || null]);
+    await notify(chat);
+  },
+  async setType(me, { chat, pub, link }) {
+    const r = await role(chat, me);
+    if (r.role !== 'owner' || (r.kind !== 'channel' && r.kind !== 'group')) throw new Bad('فقط مدیر');
+    if (pub && RESERVED.includes(link) && !(await q('select 1 from chats where id=$1 and link=$2', [chat, link])).length) throw new Bad('لینک نامعتبر است');
+    if (pub && !/^[a-z0-9_]{5,32}$/.test(link)) throw new Bad('لینک نامعتبر است');
+    if (pub && (await q('select 1 from chats where link=$1 and id<>$2 union all select 1 from users where username=$1', [link, chat])).length) throw new Bad('این لینک گرفته شده');
+    await q('update chats set public=$1,link=$2 where id=$3', [!!pub, pub ? link : null, chat]);
+    await notify(chat);
+  },
+  async join(me, { code }) {
+    const [found] = await q("select id from chats where (kind='channel' and id::text=$1) or (public and link=$1)", [String(code)]);
+    if (!found) throw new Bad('کانال پیدا نشد');
+    code = found.id;
+    if ((await q('select 1 from bans where chat_id=$1 and user_id=$2', [code, me])).length) throw new Bad('این کاربر بن شده است');
+    await join(code, me); await notify(code); return code;
+  },
+  async send(me, a) {
+    await add(me, { chat: a.chat, body: a.body, reply: a.reply }, null);
+    for (const c of await onText(q, me, a.chat, a.body, a.reply)) await notify(c);
+  },
+  async botAction(me, { id, action }) {
+    for (const c of await onButton(q, me, id, String(action))) await notify(c);
+  },
+  isOwner: async me => (await q('select 1 from users where id=$1 and username=$2', [me, 'commander04'])).length > 0,
+  async botEdit(me, { name, bio, avatar, username }) {
+    if (!(await api.isOwner(me))) throw new Bad('مجاز نیست');
+    const [bot] = await q('select id from users where bot limit 1');
+    if (!bot) throw new Bad('کاربر پیدا نشد');
+    if (name !== undefined) await q('update users set display=$2 where id=$1', [bot.id, String(name).trim().slice(0, 40) || 'DarkKnight Studio']);
+    if (bio !== undefined) await q('update users set bio=$2 where id=$1', [bot.id, String(bio).trim().slice(0, 140)]);
+    if (username !== undefined) {
+      const u = String(username).replace(/^@/, '').trim().toLowerCase();
+      if (!/^[a-z0-9_]{3,24}$/.test(u) || u === 'darkknight_studio' || (await q('select 1 from users where username=$1 and id<>$2 union all select 1 from chats where link=$1', [u, bot.id])).length) throw new Bad('این نام کاربری گرفته شده');
+      await q('update users set username=$2 where id=$1', [bot.id, u]);
+    }
+    if (avatar !== undefined) {
+      if (typeof avatar !== 'string' || avatar.length > 150000 || !avatar.startsWith('data:image/jpeg;base64,')) throw new Bad('عکس نامعتبر است');
+      await q('update users set avatar=$2 where id=$1', [bot.id, avatar]);
+      await q('insert into photos(owner,data) values($1,$2)', [bot.id, avatar]);
+    }
+    for (const x of await q('select user_id from members where chat_id in (select chat_id from members where user_id=$1)', [bot.id])) io.to(x.user_id).emit('changed');
+  },
+  async block(me, { user, on }) {
+    const [u] = await q('select id,bot from users where username=$1', [String(user)]);
+    if (!u || u.bot || u.id === me) throw new Bad('مجاز نیست');
+    await q(on ? 'insert into blocks values($1,$2) on conflict do nothing' : 'delete from blocks where user_id=$1 and blocked=$2', [me, u.id]);
+  },
+  blocked: async (me, { user }) => (await q('select 1 from blocks b join users u on u.id=b.blocked where b.user_id=$1 and u.username=$2', [me, String(user)])).length > 0,
+  async attach(me, a) {
+    await canPost(a.chat, me);
+    const [f] = await q('select * from files where id::text=$1 and owner=$2 and done and not attached', [a.upload, me]);
+    if (!f) throw new Bad('فایل پیدا نشد');
+    await add(me, { chat: a.chat, reply: a.reply, album: a.album, name: f.name, size: f.size, duration: Math.round(Number(a.duration)) || null, body: String(a.caption || '').trim().slice(0, 4000) || f.name }, f.id);
+    await q('update files set attached=true where id=$1', [f.id]);
+  },
+  async link(me, { id }, s) {
+    const [m] = await q('select chat_id from messages where id=$1 and file_id is not null', [id]);
+    if (!m) throw new Bad('فایل پیدا نشد');
+    await role(m.chat_id, me);
+    return link(me, id, s.data.token);
+  },
+  async edit(me, a) {
+    if (typeof a.body !== 'string' || !a.body.trim() || a.body.length > 4000) throw new Bad('متن پیام باید بین ۱ تا ۴۰۰۰ نویسه باشد');
+    const [m] = await q('select chat_id from messages where id=$1 and sender=$2 and file_id is null and forwarded is null', [a.id, me]);
+    if (!m) throw new Bad('مجاز نیست');
+    await canPost(m.chat_id, me);
+    await q('update messages set body=$1,edited_at=now() where id=$2 and sender=$3', [a.body, a.id, me]);
+    await notify(m.chat_id);
+  },
+  async remove(me, a) {
+    const [m] = await q('select * from messages where id=$1', [a.id]);
+    if (!m) return;
+    const r = await role(m.chat_id, me);
+    if ((await q('select 1 from users where id=$1 and bot', [m.sender])).length) throw new Bad('پیام ربات قابل حذف نیست');
+    const parts = m.album ? await q('select * from messages where album=$1 and chat_id=$2 and sender=$3', [m.album, m.chat_id, m.sender]) : [m];
+    if (!a.all) {
+      for (const x of parts) await q('insert into hidden values($1,$2) on conflict do nothing', [me, x.id]);
+      io.to(me).emit('changed'); return;
+    }
+    if (m.sender !== me) {
+      const [t] = await q('select role from members where chat_id=$1 and user_id=$2', [m.chat_id, m.sender]);
+      if ((r.kind !== 'group' && r.kind !== 'channel') || !can(r, 'delete') || t?.role === 'owner' || (t?.role === 'admin' && r.role !== 'owner')) throw new Bad('مجاز نیست');
+    }
+    if (m.sender !== me) await log(m.chat_id, me, 'delete', m.sender);
+    for (const x of parts) {
+      await q('delete from messages where id=$1', [x.id]);
+      }
+    await gc(q);
+    await notify(m.chat_id);
+  },
+  async logout(me, a, s) { await q('delete from sessions where token=$1', [s.data.token]); setTimeout(() => s.disconnect(), 100); },
+};
+
+const presence = async me => {
+  for (const m of await q('select distinct user_id from members where chat_id in (select chat_id from members where user_id=$1)', [me])) io.to(m.user_id).emit('changed');
+};
+const hits = new Map();
+setInterval(() => hits.clear(), 60000);
+io.on('connection', s => {
+  s.join('s:' + s.data.sid);
+  ensureSaved(s.data.me).then(() => official(q, s.data.me)).then(() => s.emit('changed')).catch(e => console.error(e.message));
+  s.on('disconnect', async () => {
+    try {
+      if (!io.sockets.adapter.rooms.has(s.data.me)) await q('update users set seen=now() where id=$1', [s.data.me]);
+      await presence(s.data.me);
+    } catch (e) { console.error(e.message); }
+  });
+  s.join(s.data.me); s.emit('me', s.data.me); presence(s.data.me).catch(e => console.error(e.message));
+  for (const [name, fn] of Object.entries(api)) s.on(name, async (args, ack) => {
+    if (typeof ack !== 'function') return;
+    try {
+      const read = ['rooms', 'msgs', 'link', 'read', 'typing', 'me', 'blocked', 'isOwner', 'tracks', 'photos'].includes(name);
+      const key = s.data.me + (read ? 'r' : ''), n = (hits.get(key) || 0) + 1; hits.set(key, n);
+      if (n > (read ? 1500 : 150)) throw new Bad('تلاش زیاد؛ یک دقیقه صبر کنید');
+      if (!(await q('update sessions set active=now() where token=$1 and expires>now() returning 1', [s.data.token])).length) return s.disconnect(true);
+      ack({ data: await fn(s.data.me, args || {}, s) });
+    }
+    catch (e) { ack({ error: e instanceof Bad ? e.message : 'خطا در سرور' }); }
+  });
+});
+const PORT = Number(process.env.PORT || 3000);
+http.listen(PORT, '0.0.0.0', () => console.log(`DarkGap listening on 0.0.0.0:${PORT}`));
