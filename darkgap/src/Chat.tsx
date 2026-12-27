@@ -243,7 +243,7 @@ export default function Chat({ me }: { me: string }) {
   const photo = (r: Room) => r.kind === 'dm' ? r.members.find(m => m.user_id !== me)?.profiles.avatar : r.avatar;
   const contacts = rooms.filter(r => r.kind === 'dm').map(r => {
     const m = r.members.find(x => x.user_id !== me)!;
-    const tone = presenceTone({ online:m.online, hide:m.hide, presence_mode:m.presence_mode, banned:m.profiles.banned || m.i_blocked || m.blocked_me });
+    const tone = presenceTone({ online:m.online, hide:m.hide || m.i_blocked || m.blocked_me, presence_mode:m.presence_mode, banned:m.profiles.banned || m.i_blocked || m.blocked_me });
     return { username:m.profiles.username, name:name(r),
       pic:<span className="avatar-presence">{avatar(name(r),photo(r))}{tone !== 'none' && <i className={'presence-dot ' + tone} />}</span>,
       customStatus:m.custom_status, online:m.online, open:() => { setPage('chats'); pick(r.id); },
@@ -332,7 +332,7 @@ export default function Chat({ me }: { me: string }) {
           <header>
             <button className="icon back" aria-label={tr('بازگشت')} onClick={() => setActive('')}><ArrowRight /></button>
             <button className="title" onClick={() => setInfo(!info)}>
-              {other ? <span className="avatar-presence">{avatar(name(room), photo(room))}{presenceTone({online:other.online,hide:other.hide || other.i_blocked || other.blocked_me,presence_mode:other.presence_mode,banned:other.profiles.banned}) !== 'none' && <i className={'presence-dot ' + presenceTone({online:other.online,hide:other.hide,presence_mode:other.presence_mode,banned:other.profiles.banned})} />}</span> : avatar(name(room), photo(room))}
+              {other ? <span className="avatar-presence">{avatar(name(room), photo(room))}{presenceTone({online:other.online,hide:other.hide || other.i_blocked || other.blocked_me,presence_mode:other.presence_mode,banned:other.profiles.banned}) !== 'none' && <i className={'presence-dot ' + presenceTone({online:other.online,hide:other.hide || other.i_blocked || other.blocked_me,presence_mode:other.presence_mode,banned:other.profiles.banned || other.i_blocked || other.blocked_me})} />}</span> : avatar(name(room), photo(room))}
               <span><b>{name(room)}<Badge user={other?.profiles.username ?? room.link} verified={other?.profiles.verified} /></b>
                 {other?.custom_status && <small className="status-chip">{other.custom_status}</small>}
                 <small>{status}</small></span>
@@ -374,7 +374,11 @@ export default function Chat({ me }: { me: string }) {
                     if (held.current) held.current = false;
                     else setPicked(picked.includes(m.id) ? picked.filter(x => x !== m.id) : [...picked, m.id]);
                   }}>
-                  {room.kind === 'group' && m.sender !== me && <b className="who" onClick={e => { e.stopPropagation(); const u = who(m.sender); if (u) setMention(u); }}>{who(m.sender)}<Badge user={who(m.sender)} verified={room.members.find(x => x.user_id === m.sender)?.profiles.verified} />{room.members.find(x => x.user_id === m.sender)?.custom_status && <small className="status-chip">{room.members.find(x => x.user_id === m.sender)?.custom_status}</small>}</b>}
+                  {room.kind === 'group' && m.sender !== me && <b className="who" onClick={e => { e.stopPropagation(); const u = who(m.sender); if (u) setMention(u); }}>
+                    {who(m.sender)}<Badge user={who(m.sender)} verified={room.members.find(x => x.user_id === m.sender)?.profiles.verified} />
+                    {(() => { const member = room.members.find(x => x.user_id === m.sender); const tone = member ? presenceTone({online:member.online,hide:member.hide,presence_mode:member.presence_mode}) : 'none'; return tone !== 'none' && <i className={'presence-dot inline ' + tone} />; })()}
+                    {room.members.find(x => x.user_id === m.sender)?.custom_status && <small className="status-chip">{room.members.find(x => x.user_id === m.sender)?.custom_status}</small>}
+                  </b>}
                   {m.forwarded && <b>{tr('فوروارد از')} {m.forwarded}</b>}
                   {m.reply_to && <blockquote dir="auto">{msgs.find(x => x.id === m.reply_to)?.body.slice(0, 80) ?? tr('پیام قدیمی‌تر')}</blockquote>}
                   {m.file_id && <div className={m.album ? 'album' : ''}>{(m.album ? shown.filter(x => x.album === m.album) : [m]).map(x => <Attachment key={x.id} id={x.id} name={x.file_name ?? 'file'} size={x.size} duration={x.duration} />)}</div>}
