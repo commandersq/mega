@@ -263,7 +263,6 @@ nav{animation:tabin .28s ease-out}
 .presence-dot.online{background:#35c979;box-shadow:0 0 7px #35c97988}
 .presence-dot.offline{background:#9298a5;box-shadow:none}
 .presence-dot.dnd{background:#e53945;box-shadow:0 0 7px #e5394588}
-.presence-dot.inline{position:static;vertical-align:middle;margin-inline-start:6px;border:0;width:9px;height:9px;box-shadow:none}
 .profile-banner{height:116px;min-height:116px;margin:12px 0 0;border-radius:20px;position:relative;overflow:hidden;background:linear-gradient(115deg,#202328 0%,#343a42 42%,#651f2b 100%);background-size:cover;background-position:center}
 .profile-banner::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,#00000008,#00000042);pointer-events:none}
 .banner-control{position:absolute;z-index:1;right:10px;bottom:10px;display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border-radius:20px;background:#111b;color:#fff;font-size:12px;backdrop-filter:blur(12px);cursor:pointer}
@@ -272,13 +271,10 @@ nav{animation:tabin .28s ease-out}
 .profile-avatar{position:relative;flex:none;width:86px;height:86px}
 .profile-avatar>div{width:86px;height:86px;border:4px solid var(--bg);border-radius:50%;overflow:hidden;cursor:pointer;background:var(--panel)}
 .profile-avatar .av{width:100%;height:100%;border-radius:50%;object-fit:cover}
-.profile-avatar .presence-dot{right:4px;bottom:4px;width:13px;height:13px}
+.profile-avatar .presence-dot{right:3px;bottom:3px;width:16px;height:16px;border-width:3px}
 .profile-names{display:grid;gap:4px;min-width:0;flex:1;align-content:center}
 .profile-names h2{margin:0;text-align:start;min-width:0;overflow-wrap:anywhere;font-size:19px}
 .profile-names>small{min-width:0;color:var(--mute);overflow-wrap:anywhere}
-.status-chip{display:inline-flex;align-items:center;width:max-content;max-width:100%;min-width:0;padding:2px 8px;border-radius:999px;background:#8882;color:var(--fg);font-size:11px;line-height:1.45;white-space:normal;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box}
-.title .status-chip{justify-self:start;margin-top:1px}
-.row .status-chip{justify-self:start}
 .blocked-composer{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:8px;padding:11px 14px;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--mute);text-align:center}
 .blocked-composer button{padding:7px 13px;border-radius:18px}
 .birthday-setting{display:grid;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
@@ -298,7 +294,6 @@ nav{animation:tabin .28s ease-out}
 .profile-identity .photo{width:86px;height:86px;flex:none}
 .profile-identity .photo img,.profile-identity .photo i{width:86px;height:86px;border:4px solid var(--bg);border-radius:50%;object-fit:cover}
 .profile-identity .profile-names h2{font-size:20px}
-.member .status-chip{margin-inline-start:5px}
 @media(max-width:420px){
   .profile-banner{height:100px;min-height:100px}
   .profile-identity{gap:9px}
@@ -307,22 +302,11 @@ nav{animation:tabin .28s ease-out}
   .profile-names h2{font-size:17px}
 }
 
-.profile-status-edit{display:flex;align-items:center;gap:6px;max-width:100%;min-width:0;width:100%;margin-top:3px}
-.profile-status-edit input{flex:1;min-width:0;width:100%;max-width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:11px;background:var(--panel);color:var(--fg);font:inherit;font-size:12px}
-.profile-status-edit button{flex:none;padding:7px 10px;border-radius:11px;background:var(--panel);border:1px solid var(--line);font-size:12px}
 .profile-identity .profile-names{min-width:0;max-width:100%}
 .profile-identity .profile-names>*{min-width:0;max-width:100%}
 
 
 /* Final compact status placement and full banner identity */
-.chat-name-line{display:flex;flex-direction:row;direction:rtl;align-items:center;gap:6px;min-width:0;max-width:100%;width:100%;line-height:1.35}
-.chat-name-text{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.chat-name-line .status-chip{max-width:min(112px,34vw);flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-flex;flex-direction:row;align-items:center;gap:5px;font-size:10px;padding:2px 7px;line-height:1.35}
-.chat-status-dot{width:12px;height:12px;min-width:12px;display:inline-block;border-radius:50%;background:#9298a5;border:1px solid #ffffff50;box-shadow:none}
-.chat-status-dot.online{background:#35c979;box-shadow:0 0 7px #35c97980}
-.chat-status-dot.offline{background:#9298a5}
-.chat-status-dot.dnd{background:#e53945;box-shadow:0 0 7px #e5394580}
-.chat-status-dot.none{display:none}
 .profile-banner-user{height:158px;min-height:158px;padding:16px;display:flex;align-items:flex-end;box-sizing:border-box}
 .profile-banner-identity{position:relative;z-index:1;display:flex;flex-direction:row;direction:rtl;align-items:center;gap:13px;width:100%;min-width:0}
 .profile-banner-user .profile-avatar{width:86px;height:86px;flex:none}
@@ -333,11 +317,9 @@ nav{animation:tabin .28s ease-out}
 .profile-banner-user .profile-names h2{color:#fff;font-size:19px;line-height:1.35;min-width:0;max-width:100%;overflow-wrap:anywhere}
 .profile-banner-user .profile-names h2 .tick{color:#fff}
 .profile-banner-user .profile-names>small{color:#ffffffc9;font-size:12px;font-weight:700}
-.profile-banner-user .status-chip{max-width:min(130px,38vw);min-width:0;white-space:normal;overflow-wrap:anywhere;background:#09090955;color:#fff;border:1px solid #ffffff30;backdrop-filter:blur(8px)}
 @media(max-width:420px){
   .profile-banner-user{height:150px;min-height:150px;padding:12px}
   .profile-banner-identity{gap:9px}
   .profile-banner-user .profile-avatar,.profile-banner-user .profile-avatar>div{width:78px;height:78px}
   .profile-banner-user .profile-names h2{font-size:17px}
-  .profile-banner-user .status-chip{max-width:112px}
 }
