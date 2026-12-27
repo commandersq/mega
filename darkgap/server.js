@@ -150,17 +150,26 @@ const notify = async (chat, sender = null, isMessage = false, preview = '') => {
   };
   for (const member of members) {
     io.to(member.user_id).emit('changed');
-    if (isMessage && member.user_id !== sender) await pushToUser(member.user_id, payload);
+    if (isMessage && member.user_id !== sender) {
+      // External Push providers must never delay the message acknowledgement.
+      void pushToUser(member.user_id, payload).catch(error =>
+        console.error('Web Push delivery failed:', error?.message || error));
+    }
   }
 };
 const join = (c, u, r = 'member') => q('insert into members(chat_id,user_id,role) values($1,$2,$3) on conflict(chat_id,user_id) do nothing', [c, u, r]);
-const add = async (me, a, file) => {
+const add = async (me, a, file, clientNonce = null) => {
   await canPost(a.chat, me);
   if (a.reply && !(await q('select 1 from messages where id=$1 and chat_id=$2', [a.reply, a.chat])).length) throw new Bad('پیام پیدا نشد');
-  await q('insert into messages(chat_id,sender,body,reply_to,file_id,file_name,album,size,duration) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-    [a.chat, me, a.body, a.reply || null, file, file ? a.name : null, a.album || null, a.size ?? null, a.duration ?? null]);
+  const [inserted] = await q(`insert into messages(chat_id,sender,body,reply_to,file_id,file_name,album,size,duration,client_nonce)
+    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+    on conflict(sender,client_nonce) where client_nonce is not null do nothing
+    returning id`,
+    [a.chat, me, a.body, a.reply || null, file, file ? a.name : null, a.album || null, a.size ?? null, a.duration ?? null, clientNonce]);
+  if (!inserted) return false;
   await q('update members set closed=false where chat_id=$1', [a.chat]);
   await notify(a.chat, me, true, a.body);
+  return true;
 };
 
 const IMAGE_EXT = /\.(png|jpe?g|jfif|webp|bmp|tiff?|tif|avif|heic|heif|gif|ico|ppm|pgm|pbm|pnm)$/i;
