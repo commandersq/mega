@@ -211,7 +211,7 @@ article[data-picked]{outline:2px solid #2b9cf2;filter:brightness(1.25)}
 .speed{border:1px solid var(--mute);border-radius:8px;font-size:12px}
 .bigplayer{position:absolute;bottom:0;inset-inline:0;max-height:85%;overflow:auto;display:grid;gap:14px;padding:20px;background:var(--panel);border-radius:24px 24px 0 0;animation:up .25s}
 .bigplayer>div{display:flex;justify-content:space-between;align-items:center;gap:6px}
-.bigplayer .track{justify-content:flex-start;gap:14px}.track i{width:70px;height:70px;flex:none;border-radius:10px;background:#d7263d33;display:grid;place-items:center}
+.bigplayer .track{justify-content:flex-start;gap:14px}.track i{width:70px;height:70px;flex:none;border-radius:10px;background:color-mix(in srgb,var(--red) 12%,transparent);display:grid;place-items:center}
 .bigplayer .active{color:var(--red)}.bigplayer ul{list-style:none;max-height:180px;overflow:auto}
 .pinned~.list{padding-top:112px}
 .pinned~.player+.list{padding-top:12px}
