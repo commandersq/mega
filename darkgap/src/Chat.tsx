@@ -15,10 +15,10 @@ import { Player, mb } from './Audio';
 import { askDelete } from './dialog';
 import Group from './Group';
 import Attachment from './File';
-import Pages, { UserProfile, pref } from './Pages';
+import Pages, { UserProfile, pref, presenceLabel, presenceTone } from './Pages';
 import { MessageCircle, Users, Settings, CircleUser, Search, Paperclip, Mic, Square, SendHorizontal, Check, ArrowRight, PenLine, ArrowUp, ChevronDown, ChevronUp, Reply, Copy, Forward, Pin, Trash2, Pencil, CheckCheck, X } from 'lucide-react';
 
-type Room = { id: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; online: boolean; bot: boolean; monthly: number | null; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean } }[] };
+type Room = { id: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; hide: boolean; presence_mode: 'online' | 'offline' | 'dnd'; custom_status: string | null; banner: string | null; online: boolean; bot: boolean; monthly: number | null; denied: string[]; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean; hide: boolean; custom_status: string | null; presence_mode: 'online' | 'offline' | 'dnd' } }[] };
 type Msg = { id: string; sender: string; body: string; created_at: string; edited_at: string | null; reply_to: string | null; buttons: [string, string][][] | null; file_id: string | null; album: string | null; size: number | null; duration: number | null; file_name: string | null; reactions: Record<string, string>; forwarded: string | null };
 
 const emojis = raw.trim().split(/\s+/);
@@ -33,6 +33,9 @@ export default function Chat({ me }: { me: string }) {
   const [reply, setReply] = useState<Msg | null>(null);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
+  const sendLock = useRef(false);
+  const [sending, setSending] = useState(false);
+  const [blockState, setBlockState] = useState<{ iBlocked:boolean; blockedMe:boolean } | null>(null);
   const [menu, setMenu] = useState(false);
   const [info, setInfo] = useState(false);
   const [finding, setFinding] = useState(false);
@@ -129,6 +132,14 @@ export default function Chat({ me }: { me: string }) {
     return () => { clearTimeout(timer); socket.off('changed', load).off('connect', up).off('disconnect', down); document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake); };
   }, [loadRooms, loadMsgs]);
   useEffect(() => { setMsgs([]); setEditing(''); setText(''); setReply(null); setQuery(''); setSel(''); setPicked([]); setInfo(false); setFinding(false); loadMsgs(); }, [active, loadMsgs]);
+  useEffect(() => {
+    const currentRoom = rooms.find(r => r.id === active);
+    const otherMember = currentRoom?.members.find(m => m.user_id !== me);
+    if (!otherMember || currentRoom?.kind !== 'dm') { setBlockState({ iBlocked:false, blockedMe:false }); return; }
+    setBlockState(null);
+    call<{iBlocked:boolean;blockedMe:boolean}>('blockStatus', { user:otherMember.profiles.username })
+      .then(setBlockState, () => setBlockState({ iBlocked:false, blockedMe:false }));
+  }, [active, me, rooms]);
   useEffect(() => { end.current?.scrollIntoView(); }, [msgs.length, !!pending]);
 
   const name = (r: Room) => r.kind === 'saved' ? tr('پیام‌های ذخیره‌شده')
@@ -173,11 +184,16 @@ export default function Chat({ me }: { me: string }) {
   async function send(e: FormEvent) {
     e.preventDefault();
     const body = text.trim();
-    if (!body) return;
+    if (!body || sendLock.current || sending || !active) return;
+    if (blockState?.iBlocked || blockState?.blockedMe) return;
+    sendLock.current = true;
+    setSending(true);
     try {
-      await (editing ? call('edit', { id: editing, body }) : call('send', { chat: active, body, reply: reply?.id }));
+      if (editing) await call('edit', { id: editing, body });
+      else await call('send', { chat: active, body, reply: reply?.id, clientNonce: crypto.randomUUID() });
       setText(''); setEditing(''); setReply(null); setError('');
     } catch (e) { fail(e as Error); }
+    finally { sendLock.current = false; setSending(false); }
   }
   const remove = (m: Msg, all: boolean) => call('remove', { id: m.id, all }).then(() => loadMsgs(), fail);
   async function openGifPicker() {
@@ -236,22 +252,25 @@ export default function Chat({ me }: { me: string }) {
   const photo = (r: Room) => r.kind === 'dm' ? r.members.find(m => m.user_id !== me)?.profiles.avatar : r.avatar;
   const contacts = rooms.filter(r => r.kind === 'dm').map(r => {
     const m = r.members.find(x => x.user_id !== me)!;
-    return { username: m.profiles.username, name: name(r), pic: avatar(name(r), photo(r)), open: () => { setPage('chats'); pick(r.id); },
-      status: m.profiles.banned ? tr('آخرین بازدید مدت‌ها پیش') : m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : m.online ? tr('آنلاین') : m.seen ? `${tr('آخرین بازدید')} ${day(m.seen)} ${time(m.seen)}` : tr('آفلاین') };
+    const tone = presenceTone({ online:m.online, hide:m.hide, presence_mode:m.presence_mode, banned:m.profiles.banned });
+    return { username:m.profiles.username, name:name(r),
+      pic:<span className="avatar-presence">{avatar(name(r),photo(r))}{tone !== 'none' && <i className={'presence-dot ' + tone} />}</span>,
+      customStatus:m.custom_status, online:m.online, open:() => { setPage('chats'); pick(r.id); },
+      status:m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : presenceLabel({online:m.online,hide:m.hide,presence_mode:m.presence_mode,seen:m.seen,banned:m.profiles.banned}) };
   });
   const logout = () => call('logout').finally(() => { localStorage.removeItem('dg'); location.reload(); });
   const channelReadOnly = !owner && (room?.kind === 'channel' || (room?.kind === 'group' && (room.locked || !!myRole?.muted)));
   const shown = msgs.filter(m => m.body.toLowerCase().includes(query.toLowerCase()));
 
   const other = room?.kind === 'dm' ? room.members.find(m => m.user_id !== me) : undefined;
-  const status = !room ? '' : other?.profiles.banned ? tr('آخرین بازدید مدت‌ها پیش') : other?.bot ? `${other.monthly} ${tr('کاربر ماهانه')}` : typing === room.id ? tr('در حال تایپ…') : other ? (other.online ? tr('آنلاین') : other.seen ? `${tr('آخرین بازدید')} ${day(other.seen)} ${time(other.seen)}` : tr('آفلاین'))
+  const status = !room ? '' : other?.bot ? `${other.monthly} ${tr('کاربر ماهانه')}` : typing === room.id ? tr('در حال تایپ…') : other ? presenceLabel({online:other.online,hide:other.hide,presence_mode:other.presence_mode,seen:other.seen,banned:other.profiles.banned})
     : room.kind === 'saved' ? '' : `${room.count} ${tr('عضو')}`;
 
   const shared = (u: string) => rooms.filter(r => r.kind === 'group' && r.members.some(m => m.profiles.username === u)).map(r => ({ id: r.id, name: name(r) }));
   const find = (u: string) => {
     const dm = rooms.find(r => r.kind === 'dm' && r.members.some(m => m.profiles.username === u && m.user_id !== me));
     const m = rooms.flatMap(r => r.members).find(x => x.profiles.username === u);
-    return { dm: dm?.id, groups: shared(u), status: !m ? '' : m.profiles.banned ? tr('آخرین بازدید مدت‌ها پیش') : m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : m.online ? tr('آنلاین') : m.seen ? `${tr('آخرین بازدید')} ${day(m.seen)} ${time(m.seen)}` : tr('آفلاین') };
+    return { dm:dm?.id, groups:shared(u), status:!m ? '' : m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : presenceLabel({online:m.online,hide:m.hide,presence_mode:m.presence_mode,seen:m.seen,banned:m.profiles.banned}) };
   };
   const chosen = msgs.filter(m => picked.includes(m.id));
   const removeAll = () => askDelete(tr('این پیام‌ها حذف شوند؟'), chosen.every(m => m.sender === me || owner) ? tr('برای بقیه هم حذف شود') : undefined).then(async r => { if (r === null) return; for (const m of chosen) await remove(m, r === 'all'); setPicked([]); });
