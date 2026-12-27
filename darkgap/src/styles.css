@@ -306,3 +306,9 @@ nav{animation:tabin .28s ease-out}
   .profile-identity .photo,.profile-identity .photo img,.profile-identity .photo i{width:76px;height:76px}
   .profile-names h2{font-size:17px}
 }
+
+.profile-status-edit{display:flex;align-items:center;gap:6px;max-width:100%;min-width:0;width:100%;margin-top:3px}
+.profile-status-edit input{flex:1;min-width:0;width:100%;max-width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:11px;background:var(--panel);color:var(--fg);font:inherit;font-size:12px}
+.profile-status-edit button{flex:none;padding:7px 10px;border-radius:11px;background:var(--panel);border:1px solid var(--line);font-size:12px}
+.profile-identity .profile-names{min-width:0;max-width:100%}
+.profile-identity .profile-names>*{min-width:0;max-width:100%}
