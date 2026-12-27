@@ -13,6 +13,12 @@ export type Me = { username: string; display: string | null; bio: string | null;
 type Props = { page: string; go: (p: string) => void; contacts: { username: string; name: string; status: string; pic: ReactNode; open: () => void }[];
   light: boolean; toggle: () => void; size: number; setSize: (n: number) => void; password: () => void; logout: () => void; make: (k: string) => void; start: (u: string) => void; join: (id: string) => void };
 
+const decodeVapidKey = (value: string) => {
+  const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(normalized + '='.repeat((4 - normalized.length % 4) % 4));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+};
+
 export const pref = (k: string) => localStorage.getItem(k) || '';
 const list = (k: string) => pref(k).split(',').filter(Boolean);
 const flip = (k: string, v: string) => localStorage.setItem(k, (list(k).includes(v) ? list(k).filter(x => x !== v) : [...list(k), v]).join());
@@ -108,6 +114,32 @@ export default function Pages(p: Props) {
   useEffect(() => setSub(''), [p.page]);
   const save = (data: Partial<Me>) => call('profile', { ...me, ...data }).then(() => { setError(''); load(); }, fail);
   const toggle = (k: string, v = 'off') => { flip(k, v); refresh(n => n + 1); };
+  const togglePush = async () => {
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+        throw new Error('این مرورگر از اعلان Push پشتیبانی نمی‌کند');
+      }
+      const registration = await navigator.serviceWorker.ready;
+      const existing = await registration.pushManager.getSubscription();
+      if (pref('browserNotify') === 'on' && existing) {
+        await call('pushUnsubscribe', { endpoint: existing.endpoint });
+        await existing.unsubscribe();
+        localStorage.setItem('browserNotify', 'off');
+        refresh(n => n + 1);
+        return;
+      }
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error('اجازهٔ اعلان داده نشد؛ اعلان را از تنظیمات مرورگر فعال کن');
+      const { publicKey } = await call<{ publicKey: string }>('pushKey');
+      const applicationServerKey = decodeVapidKey(publicKey);
+      const subscription = existing || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+      await call('pushSubscribe', { subscription: subscription.toJSON() });
+      localStorage.setItem('browserNotify', 'on');
+      refresh(n => n + 1);
+    } catch (error) {
+      setError((error as Error).message || 'فعال‌سازی اعلان انجام نشد');
+    }
+  };
   const open = (s: string) => { p.go('settings'); setTimeout(() => setSub(s)); };
 
   if (p.page === 'contacts') return (
@@ -162,22 +194,8 @@ export default function Pages(p: Props) {
         {sub === 'privacy' && <>{sw(tr('نمایش آخرین بازدید و آنلاین'), !me.hide, () => save({ hide: !me.hide }))}<button className="row" onClick={p.password}>{tr('تغییر رمز عبور')}</button></>}
         {sub === 'notify' && <>
           {sw(tr('صدای پیام تازه'), !pref('sound'), () => toggle('sound'))}
-          {sw(tr('اعلان مرورگر در پس‌زمینه'), pref('browserNotify') === 'on', () => {
-            if (pref('browserNotify') === 'on') {
-              localStorage.setItem('browserNotify', 'off');
-              refresh(n => n + 1);
-              return;
-            }
-            if (!('Notification' in window)) {
-              setError(tr('مرورگر از اعلان پشتیبانی نمی‌کند'));
-              return;
-            }
-            Notification.requestPermission().then(permission => {
-              localStorage.setItem('browserNotify', permission === 'granted' ? 'on' : 'off');
-              refresh(n => n + 1);
-            });
-          })}
-          <p className="note">{tr('برای اعلان پس از بسته‌شدن سایت، Termux و Termux:API باید فعال باشند.')}</p>
+          {sw(tr('اعلان فوری حتی با بسته‌بودن برنامه'), pref('browserNotify') === 'on', () => { void togglePush(); })}
+          <p className="note">{tr('برای دریافت اعلان، این گزینه را روشن کن و اجازهٔ اعلان سیستم را بده. پشتیبانی به مرورگر و تنظیمات باتری گوشی بستگی دارد.')}</p>
         </>}
         {sub === 'data' && <>{sw(tr('دانلود خودکار رسانه'), !pref('manual'), () => toggle('manual'))}<p className="note">{files.n} {tr('فایل')} · {tr('مصرف‌شده')}: {mb(files.used)} · {tr('باقی‌مانده')}: {mb(files.quota - files.used)}<progress value={files.used} max={files.quota} /></p></>}
         {sub === 'folders' && [['dm', tr('تب خصوصی')], ['group', tr('تب گروه')], ['channel', tr('تب کانال')]].map(([k, t]) => <div key={k}>{sw(t, !list('tabs').includes(k), () => toggle('tabs', k))}</div>)}

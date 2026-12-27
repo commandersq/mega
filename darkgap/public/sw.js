@@ -1,11 +1,59 @@
-self.addEventListener('install', event => {
-  event.waitUntil(self.skipWaiting());
+const DB_NAME = 'darkgap-push';
+const STORE_NAME = 'session';
+function tokenDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE_NAME);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function setToken(token) {
+  const db = await tokenDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    if (token) tx.objectStore(STORE_NAME).put(token, 'token');
+    else tx.objectStore(STORE_NAME).delete('token');
+    tx.oncomplete = () => { db.close(); resolve(true); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+async function getToken() {
+  const db = await tokenDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const request = tx.objectStore(STORE_NAME).get('token');
+    request.onsuccess = () => { db.close(); resolve(request.result || ''); };
+    request.onerror = () => { db.close(); reject(request.error); };
+  });
+}
+self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+self.addEventListener('message', event => {
+  if (event.data?.type === 'DG_AUTH' && typeof event.data.token === 'string') {
+    event.waitUntil(setToken(event.data.token).catch(() => {}));
+  }
 });
-
-self.addEventListener('activate', event => {
-  event.waitUntil(self.clients.claim());
+self.addEventListener('push', event => {
+  event.waitUntil((async () => {
+    let payload = {};
+    try { payload = event.data ? event.data.json() : {}; } catch {}
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const visible = windows.some(client => client.visibilityState === 'visible' && client.focused);
+    if (visible) return;
+    const chatId = String(payload.data?.chatId || '');
+    await self.registration.showNotification(payload.title || 'دارکنایت گپ', {
+      body: String(payload.body || 'پیام جدید دریافت شد'),
+      icon: payload.icon || '/icon.svg',
+      badge: payload.badge || '/icon.svg',
+      tag: payload.tag || 'darkgap-message',
+      renotify: true,
+      data: { chatId },
+      actions: [{ action: 'read', title: 'علامت‌گذاری به‌عنوان خوانده' }],
+      timestamp: Date.now()
+    });
+  })());
 });
-
 self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
@@ -19,12 +67,30 @@ self.addEventListener('fetch', event => {
     return new Response('', { status: 503, statusText: 'Offline' });
   }));
 });
-
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
-    const windows = await clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (windows.length) await windows[0].focus();
-    else await clients.openWindow('/');
+    const chatId = String(event.notification.data?.chatId || '');
+    if (event.action === 'read') {
+      try {
+        const token = await getToken();
+        if (token && chatId) await fetch('/api/push/read', {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chatId })
+        });
+      } catch (error) {
+        console.error('Could not mark notification chat as read', error);
+      }
+      return;
+    }
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (windows.length) {
+      const client = windows[0];
+      await client.focus();
+      if (chatId) client.postMessage({ type: 'OPEN_CHAT', chatId });
+    } else {
+      await self.clients.openWindow(chatId ? '/?chat=' + encodeURIComponent(chatId) : '/');
+    }
   })());
 });

@@ -25,7 +25,7 @@ const emojis = raw.trim().split(/\s+/);
 
 export default function Chat({ me }: { me: string }) {
   const [rooms, setRooms] = useState<Room[]>([]);
-  const [active, setActive] = useState('');
+  const [active, setActive] = useState(() => new URLSearchParams(location.search).get('chat') || '');
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState('');
   const [editing, setEditing] = useState('');
@@ -73,9 +73,6 @@ export default function Chat({ me }: { me: string }) {
       g.gain.value = 0.05; o.frequency.value = 740; o.connect(g).connect(a.destination);
       o.start(); o.stop(a.currentTime + 0.12); o.onended = () => a.close();
     } catch {}
-    if (unread.current >= 0 && n > unread.current && document.hidden
-      && pref('browserNotify') === 'on' && window.Notification?.permission === 'granted')
-      navigator.serviceWorker?.ready.then(w => w.showNotification('DarkGap', { body: tr('پیام تازه دارید'), tag: 'dg' }));
     if (rooms.length) unread.current = n;
   }, [rooms]);
   const [maker, setMaker] = useState<'' | 'group' | 'channel' | 'edit'>('');
@@ -105,6 +102,19 @@ export default function Chat({ me }: { me: string }) {
       });
       setError('');
     }, fail);
+  }, []);
+  useEffect(() => {
+    const token = localStorage.getItem('dg');
+    if (token) navigator.serviceWorker?.ready.then(reg => reg.active?.postMessage({ type: 'DG_AUTH', token })).catch(() => {});
+    const onWorkerMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (data?.type === 'OPEN_CHAT' && typeof data.chatId === 'string') {
+        setPage('chats');
+        setActive(data.chatId);
+      }
+    };
+    navigator.serviceWorker?.addEventListener('message', onWorkerMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', onWorkerMessage);
   }, []);
   useEffect(() => {
     let timer = 0;
@@ -389,7 +399,7 @@ export default function Chat({ me }: { me: string }) {
               {editing ? tr('ویرایش پیام') : `${tr('پاسخ به:')} ${reply!.body.slice(0, 50)}`} ✕</button>}
             <form className="send" onSubmit={send}>
               <button type="button" className="icon" aria-label={tr('پیوست')} disabled={busy} onClick={() => setAttach(true)}>{busy ? '…' : <Paperclip size={21} />}</button>
-              <button type="button" className="icon fx-button" aria-label={tr('گیف‌های من')} onClick={openGifPicker}><span className="gif-pill">GIF</span></button>
+              <button type="button" className="icon gif-picker-button" aria-label={tr('گیف‌های من')} onClick={openGifPicker}><span className="gif-pill">GIF</span></button>
               {other?.bot && <button type="button" className="icon kbbtn" aria-label="keyboard" onClick={() => setKb(!kb)}><ArrowUp size={18} /></button>}
               <input className="pill" value={text} onChange={e => { setText(e.target.value); if (Date.now() - typed.current > 1500) { typed.current = Date.now(); call('typing', { chat: active }).catch(() => {}); } }} maxLength={4000} placeholder={tr('پیام')} dir="auto" />
               {text.trim() || editing ? <button className="go ready" aria-label={tr('ارسال')}>{editing ? <Check /> : <SendHorizontal />}</button>

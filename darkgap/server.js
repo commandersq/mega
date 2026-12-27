@@ -9,8 +9,10 @@ import { isProtected, onText, onButton } from './bot.js';
 pg.types.setTypeParser(20, Number);
 import bcrypt from 'bcryptjs';
 import { randomBytes, randomUUID, createHash } from 'crypto';
-import { readFile, writeFile, unlink, mkdir, stat, symlink } from 'fs/promises';
+import { readFile, writeFile, unlink, mkdir, stat } from 'fs/promises';
+import { resolve as resolvePath } from 'node:path';
 import { spawn } from 'node:child_process';
+import webpush from 'web-push';
 import { readFileSync } from 'fs';
 
 const darkgapDatabaseUrl = process.env.DARKGAP_DATABASE_URL;
@@ -20,6 +22,11 @@ await db.query(readFileSync('schema.sql', 'utf8'));
 await mkdir('uploads', { recursive: true });
 const q = async (sql, v) => (await db.query(sql, v)).rows;
 const hash = t => createHash('sha256').update(String(t)).digest('hex');
+const VAPID_PUBLIC_KEY = String(process.env.DARKGAP_VAPID_PUBLIC_KEY || '').trim();
+const VAPID_PRIVATE_KEY = String(process.env.DARKGAP_VAPID_PRIVATE_KEY || '').trim();
+const VAPID_SUBJECT = String(process.env.DARKGAP_VAPID_SUBJECT || 'https://dkrobot-production.up.railway.app').trim();
+const PUSH_READY = !!(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
+if (PUSH_READY) webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 class Bad extends Error {}
 const EMOJI = readFileSync('src/emoji.txt', 'utf8').trim().split(/\s+/);
 
@@ -67,6 +74,23 @@ io.use(async (s, next) => {
   } catch { next(new Error('server')); }
 });
 
+app.post('/api/push/read', async (req, res) => {
+  try {
+    const bearer = String(req.get('authorization') || '');
+    const token = bearer.replace(/^Bearer\\s+/i, '').trim();
+    const [session] = token ? await q('select user_id from sessions where token=$1 and expires>now()', [hash(token)]) : [];
+    if (!session) return res.status(401).json({ error: 'unauthorized' });
+    const chatId = String(req.body?.chatId || '');
+    const updated = await q('update members set read_at=now() where chat_id=$1 and user_id=$2 returning chat_id', [chatId, session.user_id]);
+    if (!updated.length) return res.status(403).json({ error: 'forbidden' });
+    io.to(session.user_id).emit('changed');
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Push read action failed:', error?.message || error);
+    res.status(500).json({ error: 'server error' });
+  }
+});
+
 const role = async (chat, me) => {
   const [r] = await q('select m.role,m.muted,m.denied,c.kind,c.locked from members m join chats c on c.id=m.chat_id where chat_id=$1 and user_id=$2', [chat, me]);
   if (!r) throw new Bad('دسترسی ندارید');
@@ -85,20 +109,41 @@ const ensureSaved = async me => {
   const [c] = await q("insert into chats(kind,pair) values('saved',$1) on conflict(pair) do update set pair=excluded.pair returning id", [me + ',' + me]);
   await q("insert into members(chat_id,user_id,role) values($1,$2,'owner') on conflict(chat_id,user_id) do update set closed=false, archived=false", [c.id, me]);
 };
-let localNoticeId = 1000;
-const notify = async (chat, sender = null, isMessage = false) => {
+const pushToUser = async (userId, payload) => {
+  if (!PUSH_READY) return;
+  const subscriptions = await q('select endpoint,p256dh,auth from push_subscriptions where user_id=$1', [userId]);
+  await Promise.all(subscriptions.map(async sub => {
+    try {
+      await webpush.sendNotification(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+        JSON.stringify(payload), { TTL: 300, urgency: 'high' }
+      );
+    } catch (error) {
+      const status = Number(error?.statusCode || 0);
+      if (status === 404 || status === 410) await q('delete from push_subscriptions where endpoint=$1', [sub.endpoint]).catch(() => {});
+      else console.error('Web Push delivery failed:', status, error?.message || error);
+    }
+  }));
+};
+const notify = async (chat, sender = null, isMessage = false, preview = '') => {
   const members = await q(`select m.user_id from members m
     where m.chat_id=$1 and exists(select 1 from sessions s where s.user_id=m.user_id and s.expires>now())`, [chat]);
-  for (const m of members) {
-    io.to(m.user_id).emit('changed');
-    if (isMessage && m.user_id !== sender && !io.sockets.adapter.rooms.has(m.user_id)
-      && process.env.DARKGAP_TERMUX_NOTIFICATIONS !== '0') {
-      const notice = spawn('termux-notification', [
-        '--title', 'DarkGap', '--content', 'پیام جدید دریافت شد',
-        '--id', String(++localNoticeId), '--priority', 'high'
-      ], { stdio: 'ignore' });
-      notice.on('error', () => {});
-    }
+  let senderName = 'DarkGap';
+  if (isMessage && sender) {
+    const [profile] = await q("select coalesce(nullif(display,''),username) as name from users where id=$1", [sender]);
+    senderName = profile?.name || senderName;
+  }
+  const chars = Array.from(String(preview || 'پیام جدید دریافت شد'));
+  const body = chars.length > 850 ? chars.slice(0, 850).join('') + '…' : chars.join('');
+  const payload = {
+    title: 'دارکنایت گپ ● از طرف ' + senderName,
+    body, icon: '/icon.svg', badge: '/icon.svg', tag: 'darkgap-' + chat,
+    data: { chatId: String(chat) },
+    actions: [{ action: 'read', title: 'علامت‌گذاری به‌عنوان خوانده' }]
+  };
+  for (const member of members) {
+    io.to(member.user_id).emit('changed');
+    if (isMessage && member.user_id !== sender) await pushToUser(member.user_id, payload);
   }
 };
 const join = (c, u, r = 'member') => q('insert into members(chat_id,user_id,role) values($1,$2,$3) on conflict(chat_id,user_id) do nothing', [c, u, r]);
@@ -108,25 +153,37 @@ const add = async (me, a, file) => {
   await q('insert into messages(chat_id,sender,body,reply_to,file_id,file_name,album,size,duration) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',
     [a.chat, me, a.body, a.reply || null, file, file ? a.name : null, a.album || null, a.size ?? null, a.duration ?? null]);
   await q('update members set closed=false where chat_id=$1', [a.chat]);
-  await notify(a.chat, me, true);
+  await notify(a.chat, me, true, a.body);
 };
 
-const IMAGE_EXT = /\.(png|jpe?g|webp|bmp|tiff?|avif|heic)$/i;
-const MEDIA_EXT = /\.(png|jpe?g|webp|bmp|tiff?|avif|heic|gif|mp4|m4v|mov|webm|mkv|avi|3gp|mpeg|mpg|ts|ogv|flv)$/i;
-
-const makeGif = (input, output, filename) => new Promise((resolve, reject) => {
-  const image = IMAGE_EXT.test(filename);
-  const args = ['-hide_banner','-loglevel','error','-y'];
-  if (image) args.push('-f','image2','-loop','1','-framerate','12');
-  args.push('-i',input,'-t',image ? '2' : '10',
-    '-vf','fps=12,scale=480:-1:flags=lanczos','-an','-loop','0','-f','gif',output);
-  const child = spawn('ffmpeg', args, { stdio: ['ignore','ignore','pipe'] });
-  let stderr = '';
+const IMAGE_EXT = /\.(png|jpe?g|jfif|webp|bmp|tiff?|tif|avif|heic|heif|gif|ico|ppm|pgm|pbm|pnm)$/i;
+const VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv|avi|3gp|3g2|mpeg|mpg|m2v|ts|mts|m2ts|ogv|flv|wmv|vob|mxf|rm|rmvb)$/i;
+const MEDIA_EXT = /\.(png|jpe?g|jfif|webp|bmp|tiff?|tif|avif|heic|heif|gif|ico|ppm|pgm|pbm|pnm|mp4|m4v|mov|webm|mkv|avi|3gp|3g2|mpeg|mpg|m2v|ts|mts|m2ts|ogv|flv|wmv|vob|mxf|rm|rmvb)$/i;
+const runMediaProcess = (binary, args, label) => new Promise((resolve, reject) => {
+  const child = spawn(binary, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  let stderr = '', timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, 120000);
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-6000); });
-  child.once('error', reject);
-  child.once('close', code => code === 0 ? resolve() : reject(new Error(stderr.trim() || ('ffmpeg exited with code ' + code))));
+  child.once('error', error => { clearTimeout(timer); reject(error); });
+  child.once('close', code => {
+    clearTimeout(timer);
+    if (code === 0) resolve();
+    else reject(new Error(timedOut ? label + ' timed out after 120 seconds' : stderr.trim() || label + ' exited with code ' + code));
+  });
 });
+const makeGif = async (input, output, filename) => {
+  if (IMAGE_EXT.test(filename)) {
+    await runMediaProcess('python3', [resolvePath('image_to_gif.py'), input, output], 'Pillow image conversion');
+    return;
+  }
+  if (!VIDEO_EXT.test(filename)) throw new Error('Unsupported media extension');
+  await runMediaProcess('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', input, '-t', '10',
+    '-filter_complex', '[0:v]fps=12,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer',
+    '-an', '-loop', '0', '-f', 'gif', output
+  ], 'FFmpeg video conversion');
+};
 
 const wipe = async chat => {
   const members = await q('select user_id from members where chat_id=$1', [chat]);
@@ -165,6 +222,29 @@ const api = {
     await presence(me);
   },
   devices: async me => (await q('select count(*)::int n from sessions where user_id=$1 and expires>now()', [me]))[0].n,
+  pushKey: async () => {
+    if (!PUSH_READY) throw new Bad('اعلان فوری هنوز روی سرور پیکربندی نشده است');
+    return { publicKey: VAPID_PUBLIC_KEY };
+  },
+  async pushSubscribe(me, { subscription }) {
+    if (!PUSH_READY) throw new Bad('اعلان فوری هنوز روی سرور پیکربندی نشده است');
+    const endpoint = String(subscription?.endpoint || '');
+    const p256dh = String(subscription?.keys?.p256dh || '');
+    const auth = String(subscription?.keys?.auth || '');
+    let parsed;
+    try { parsed = new URL(endpoint); } catch { throw new Bad('اشتراک اعلان نامعتبر است'); }
+    if (parsed.protocol !== 'https:' || endpoint.length > 2000 || !p256dh || !auth || p256dh.length > 300 || auth.length > 200)
+      throw new Bad('اشتراک اعلان نامعتبر است');
+    await q(`insert into push_subscriptions(user_id,endpoint,p256dh,auth)
+      values($1,$2,$3,$4)
+      on conflict(endpoint) do update set user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth,created_at=now()`,
+      [me, endpoint, p256dh, auth]);
+    return { enabled: true };
+  },
+  async pushUnsubscribe(me, { endpoint }) {
+    await q('delete from push_subscriptions where user_id=$1 and endpoint=$2', [me, String(endpoint || '')]);
+    return { enabled: false };
+  },
   storage: async me => ({ quota: QUOTA, ...(await q('select coalesce(sum(size),0)::bigint used, count(*)::int n from files where owner=$1', [me]))[0] }),
   async endOthers(me, a, s) {
     await q('delete from sessions where user_id=$1 and token<>$2', [me, s.data.token]);
@@ -207,7 +287,7 @@ const api = {
     if (!g) throw new Bad('گیف پیدا نشد');
     await q('insert into messages(chat_id,sender,body,file_id,file_name,size) values($1,$2,$3,$4,$3,$5)', [chat,me,g.file_name,file_id,g.size]);
     await q('update members set closed=false where chat_id=$1', [chat]);
-    await notify(chat, me, true);
+    await notify(chat, me, true, 'GIF');
   },
   async tracks(me, { chat }) {
     await role(chat, me);
@@ -287,7 +367,7 @@ const api = {
     const parts = m.album ? await q('select * from messages where album=$1 and chat_id=$2 order by created_at', [m.album, m.chat_id]) : [m];
     const album = m.album ? randomUUID() : null;
     for (const x of parts) await q('insert into messages(chat_id,sender,body,file_id,file_name,forwarded,album,size,duration) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [chat, me, x.body, x.file_id, x.file_name, m.forwarded || m.username, album, x.size, x.duration]);
-    await notify(chat);
+    await notify(chat, me, true, m.body);
   },
   async invite(me, { chat, name }) {
     const r = await role(chat, me);
@@ -454,37 +534,48 @@ const api = {
     if (targetBot?.username === 'gifbot') {
       const [st] = await q('select state from bot_state where user_id=$1', [me]);
       if (st?.state !== 'gifbot:awaiting_media') throw new Bad('اول /start را برای GIF Bot بفرست');
-      if (!MEDIA_EXT.test(f.name)) throw new Bad('این فرمت پشتیبانی نمی‌شود. فرمت‌های مجاز: JPG، JPEG، PNG، WEBP، BMP، TIFF، GIF، MP4، MOV، M4V، WEBM، MKV، AVI، 3GP، MPEG، MPG، TS، OGV و FLV.');
-      if (Number(f.size) > 50 * 1024 * 1024) throw new Bad('حجم فایل برای تبدیل حداکثر ۵۰ مگابایت است');
-      const gifId = randomUUID(), output = `uploads/${gifId}`;
-      const extension = (f.name.match(/\.[a-z0-9]+$/i)?.[0] || '.bin').toLowerCase();
-      const source = `uploads/${f.id}${extension}`;
-      try {
-        await symlink(`uploads/${f.id}`, source);
-        await makeGif(source, output, f.name);
-        if (!(await stat(output)).size) throw new Error('FFmpeg produced an empty GIF');
-        const info = await stat(output);
-        if (!info.size) throw new Error('empty gif');
-        await q("insert into files(id,owner,size,name,done,attached) values($1,$2,$3,'gif.gif',true,true)", [gifId, targetBot.id, info.size]);
-        await q("insert into messages(chat_id,sender,body,file_id,file_name,size) values($1,$2,'GIF',$3,'gif.gif',$4)", [a.chat, targetBot.id, gifId, info.size]);
+      const input = resolvePath('uploads', String(f.id));
+      const outputId = randomUUID();
+      const output = resolvePath('uploads', outputId);
+      const failReply = async message => {
+        await q("insert into messages(chat_id,sender,body) values($1,$2,$3)", [a.chat, targetBot.id, message]);
+        await notify(a.chat, targetBot.id, true, message);
+      };
+      if (!MEDIA_EXT.test(f.name)) {
         await q('delete from files where id=$1', [f.id]);
-        await unlink(`uploads/${f.id}`).catch(() => {});
+        await unlink(input).catch(() => {});
+        await failReply('این نوع فایل پشتیبانی نمی‌شود. عکس یا ویدیوی رایج مثل JPG، PNG، WEBP، GIF، MP4، MOV یا WEBM بفرست.');
+        return;
+      }
+      if (Number(f.size) > 50 * 1024 * 1024) {
+        await q('delete from files where id=$1', [f.id]);
+        await unlink(input).catch(() => {});
+        await failReply('حجم فایل برای ساخت GIF حداکثر ۵۰ مگابایت است.');
+        return;
+      }
+      try {
+        const inputInfo = await stat(input);
+        if (!inputInfo.isFile() || inputInfo.size !== Number(f.size)) throw new Error('Uploaded media is missing or incomplete');
+        await makeGif(input, output, f.name);
+        const info = await stat(output);
+        if (!info.isFile() || !info.size) throw new Error('Converter produced an empty GIF');
+        await q("insert into files(id,owner,size,name,done,attached) values($1,$2,$3,'gif.gif',true,true)", [outputId, targetBot.id, info.size]);
+        await q("insert into messages(chat_id,sender,body,file_id,file_name,size) values($1,$2,'GIF',$3,'gif.gif',$4)", [a.chat, targetBot.id, outputId, info.size]);
+        await q('delete from files where id=$1', [f.id]);
+        await unlink(input).catch(() => {});
         await q('delete from bot_state where user_id=$1', [me]);
-        await notify(a.chat, targetBot.id, true);
-      } catch (e) {
-        console.error('GIF conversion failed:', { name: f.name, size: f.size, error: e?.message || String(e) });
-        await unlink(source).catch(() => {});
-        await unlink(output).catch(() => {});
+        await notify(a.chat, targetBot.id, true, 'GIF آماده شد');
+      } catch (error) {
+        console.error('GIF conversion failed:', { name:f.name, size:f.size, inputExists:await stat(input).then(()=>true,()=>false), error:error?.stack || error?.message || String(error) });
         await q('delete from files where id=$1', [f.id]).catch(() => {});
-        await unlink(`uploads/${f.id}`).catch(() => {});
-        await q("insert into messages(chat_id,sender,body) values($1,$2,$3)", [a.chat, targetBot.id, 'تبدیل فایل به گیف انجام نشد. لطفاً یک عکس یا ویدیوی دیگر امتحان کن.']);
-        await notify(a.chat, targetBot.id, true);
-      } finally {
-        await unlink(source).catch(() => {});
+        await unlink(input).catch(() => {});
+        await q('delete from files where id=$1', [outputId]).catch(() => {});
+        await unlink(output).catch(() => {});
+        await failReply('تبدیل به GIF انجام نشد. فایل احتمالاً خراب است یا کُدک آن پشتیبانی نمی‌شود؛ فایل JPG، PNG، WEBP یا MP4 استاندارد را امتحان کن.');
       }
       return;
     }
-    await add(me, { chat: a.chat, reply: a.reply, album: a.album, name: f.name, size: f.size, duration: Math.round(Number(a.duration)) || null, body: String(a.caption || '').trim().slice(0, 4000) || f.name }, f.id);
+    await add(me, { chat:a.chat, reply:a.reply, album:a.album, name:f.name, size:f.size, duration:Math.round(Number(a.duration)) || null, body:String(a.caption || '').trim().slice(0,4000) || f.name }, f.id);
     await q('update files set attached=true where id=$1', [f.id]);
   },
   async link(me, { id }, s) {
@@ -543,7 +634,7 @@ io.on('connection', s => {
   for (const [name, fn] of Object.entries(api)) s.on(name, async (args, ack) => {
     if (typeof ack !== 'function') return;
     try {
-      const read = ['rooms', 'msgs', 'link', 'read', 'typing', 'me', 'blocked', 'isOwner', 'tracks', 'photos', 'myGifs', 'gifLink'].includes(name);
+      const read = ['rooms', 'msgs', 'link', 'read', 'typing', 'me', 'blocked', 'isOwner', 'tracks', 'photos', 'myGifs', 'gifLink', 'pushKey'].includes(name);
       const key = s.data.me + (read ? 'r' : ''), n = (hits.get(key) || 0) + 1; hits.set(key, n);
       if (n > (read ? 1500 : 150)) throw new Bad('تلاش زیاد؛ یک دقیقه صبر کنید');
       if (!(await q('update sessions set active=now() where token=$1 and expires>now() returning 1', [s.data.token])).length) return s.disconnect(true);

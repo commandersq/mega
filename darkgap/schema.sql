@@ -49,3 +49,13 @@ create table if not exists bot_state(user_id uuid primary key references users o
 create table if not exists support(message_id uuid primary key references messages on delete cascade, user_id uuid not null references users on delete cascade);
 create table if not exists blocks(user_id uuid references users on delete cascade, blocked uuid references users on delete cascade, primary key(user_id,blocked));
 create table if not exists saved_gifs(owner uuid not null references users on delete cascade, file_id uuid not null references files on delete cascade, file_name text not null, created_at timestamptz not null default now(), primary key(owner,file_id));
+
+create table if not exists push_subscriptions(
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists push_subscriptions_user on push_subscriptions(user_id);
