@@ -220,10 +220,21 @@ const api = {
     return q('select id,data from photos where owner=$1 order by created_at desc limit 20', [id]);
   },
   async delPhoto(me, { id }) {
-    const [p] = await q('delete from photos where id=$1 and owner=$2 returning data', [id, me]);
-    if (!p) throw new Bad('مجاز نیست');
-    await q('update users set avatar=(select data from photos where owner=$1 order by created_at desc limit 1) where id=$1', [me]);
-    await presence(me);
+    const [photo] = await q('select owner from photos where id=$1', [id]);
+    if (!photo) throw new Bad('عکس پیدا نشد');
+    const [userOwner] = await q('select id from users where id=$1', [photo.owner]);
+    if (userOwner) {
+      if (photo.owner !== me) throw new Bad('مجاز نیست');
+      await q('delete from photos where id=$1 and owner=$2', [id, me]);
+      await q('update users set avatar=(select data from photos where owner=$1 order by created_at desc limit 1) where id=$1', [me]);
+      await presence(me);
+      return;
+    }
+    const [chatOwner] = await q("select c.id from chats c join members m on m.chat_id=c.id where c.id=$1 and m.user_id=$2 and m.role='owner' and c.kind in ('group','channel')", [photo.owner, me]);
+    if (!chatOwner) throw new Bad('فقط مالک گروه یا کانال می‌تواند عکس را حذف کند');
+    await q('delete from photos where id=$1 and owner=$2', [id, photo.owner]);
+    await q('update chats set avatar=(select data from photos where owner=$1 order by created_at desc limit 1) where id=$1', [photo.owner]);
+    await notify(photo.owner);
   },
   async archive(me, { ids, on }) {
     for (const id of ids) if (on && await isProtected(q, id)) throw new Bad('این گفتگو قابل حذف، بایگانی یا ترک نیست');
@@ -408,23 +419,24 @@ const api = {
     io.emit('changed');
     return { verified: (await q('select verified from users where id=$1', [target.id]))[0].verified, banned: (await q('select 1 from user_bans where user_id=$1', [target.id])).length > 0 };
   },
-  async botEdit(me, { name, bio, avatar, username }) {
+  async botEdit(me, { target = BOT, name, bio, avatar, username }) {
     if (!(await api.isOwner(me))) throw new Bad('مجاز نیست');
-    const [bot] = await q('select id from users where username=$1 and bot', [BOT]);
-    if (!bot) throw new Bad('کاربر پیدا نشد');
+    const botName = String(target || BOT).replace(/^@/, '').toLowerCase();
+    const [bot] = await q('select id,username from users where username=$1 and bot', [botName]);
+    if (!bot) throw new Bad('حساب ربات پیدا نشد');
     if (name !== undefined) await q('update users set display=$2 where id=$1', [bot.id, String(name).trim().slice(0, 40) || 'DarkKnight Studio']);
     if (bio !== undefined) await q('update users set bio=$2 where id=$1', [bot.id, String(bio).trim().slice(0, 140)]);
     if (username !== undefined) {
       const u = String(username).replace(/^@/, '').trim().toLowerCase();
-      if (!/^[a-z0-9_]{3,24}$/.test(u) || u === 'darkknight_studio' || (await q('select 1 from users where username=$1 and id<>$2 union all select 1 from chats where link=$1', [u, bot.id])).length) throw new Bad('این نام کاربری گرفته شده');
+      if (!/^[a-z0-9_]{3,24}$/.test(u) || RESERVED.includes(u) || (await q('select 1 from users where username=$1 and id<>$2 union all select 1 from chats where link=$1', [u, bot.id])).length) throw new Bad('این نام کاربری گرفته شده');
       await q('update users set username=$2 where id=$1', [bot.id, u]);
     }
     if (avatar !== undefined) {
-      if (typeof avatar !== 'string' || avatar.length > 150000 || !avatar.startsWith('data:image/jpeg;base64,')) throw new Bad('عکس نامعتبر است');
+      if (avatar !== null && (typeof avatar !== 'string' || avatar.length > 150000 || !avatar.startsWith('data:image/jpeg;base64,'))) throw new Bad('عکس نامعتبر است');
       await q('update users set avatar=$2 where id=$1', [bot.id, avatar]);
-      await q('insert into photos(owner,data) values($1,$2)', [bot.id, avatar]);
+      if (avatar) await q('insert into photos(owner,data) values($1,$2)', [bot.id, avatar]);
     }
-    for (const x of await q('select user_id from members where chat_id in (select chat_id from members where user_id=$1)', [bot.id])) io.to(x.user_id).emit('changed');
+    await presence(bot.id);
   },
   async block(me, { user, on }) {
     const [u] = await q('select id,bot from users where username=$1', [String(user)]);
