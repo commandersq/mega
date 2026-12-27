@@ -111,20 +111,21 @@ const add = async (me, a, file) => {
   await notify(a.chat, me, true);
 };
 
+const IMAGE_EXT = /\.(png|jpe?g|webp|bmp|tiff?|avif|heic)$/i;
+const MEDIA_EXT = /\.(png|jpe?g|webp|bmp|tiff?|avif|heic|gif|mp4|m4v|mov|webm|mkv|avi|3gp|mpeg|mpg|ts|ogv|flv)$/i;
+
 const makeGif = (input, output, filename) => new Promise((resolve, reject) => {
-  const image = /\\.(png|jpe?g|webp)$/i.test(filename);
+  const image = IMAGE_EXT.test(filename);
   const args = ['-hide_banner','-loglevel','error','-y'];
-  if (image) args.push('-loop','1','-framerate','12');
-  args.push('-i',input);
-  if (image) args.push('-t','2');
-  else args.push('-t','10');
-  args.push('-vf','fps=12,scale=480:-1:flags=lanczos','-an','-loop','0','-f','gif',output);
+  if (image) args.push('-f','image2','-loop','1','-framerate','12');
+  args.push('-i',input,'-t',image ? '2' : '10',
+    '-vf','fps=12,scale=480:-1:flags=lanczos','-an','-loop','0','-f','gif',output);
   const child = spawn('ffmpeg', args, { stdio: ['ignore','ignore','pipe'] });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-6000); });
   child.once('error', reject);
-  child.once('close', code => code === 0 ? resolve() : reject(new Error(stderr.trim() || `ffmpeg exited with code ${code}`)));
+  child.once('close', code => code === 0 ? resolve() : reject(new Error(stderr.trim() || ('ffmpeg exited with code ' + code))));
 });
 
 const wipe = async chat => {
@@ -443,7 +444,7 @@ const api = {
       if (!/\.(png|jpe?g|webp|mp4|webm|mov)$/i.test(f.name)) throw new Bad('فقط عکس یا ویدیو بفرست');
       if (Number(f.size) > 50 * 1024 * 1024) throw new Bad('حجم فایل برای تبدیل حداکثر ۵۰ مگابایت است');
       const gifId = randomUUID(), output = `uploads/${gifId}`;
-      const extension = (f.name.match(/\\.[a-z0-9]+$/i)?.[0] || '.bin').toLowerCase();
+      const extension = (f.name.match(/\.[a-z0-9]+$/i)?.[0] || '.bin').toLowerCase();
       const source = `uploads/${f.id}${extension}`;
       try {
         await symlink(`uploads/${f.id}`, source);
