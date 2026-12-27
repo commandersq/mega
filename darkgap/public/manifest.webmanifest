@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "DarkGap",
+  "short_name": "DarkGap",
+  "description": "پیام‌رسان دارک‌گپ",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0e0e10",
+  "theme_color": "#d7263d",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any 192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
