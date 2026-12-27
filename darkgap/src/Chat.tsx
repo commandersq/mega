@@ -287,7 +287,7 @@ export default function Chat({ me }: { me: string }) {
       <aside>
         {page !== 'chats' ? <Pages page={page} go={setPage} contacts={contacts} light={light} toggle={() => setLight(!light)} size={size} setSize={setSize} password={changePassword} logout={logout} make={k => k === 'join' ? channel(true) : k === 'saved' ? (setPage('chats'), saved()) : setMaker(k as 'group')} start={u => setMention(u)} join={id => { setPage('chats'); go('join', { code: id }); }} /> : <>
         <header>
-          <h2>DarkGap</h2>
+          <h2>پیام</h2>
           <input className="pill" value={filter} onChange={e => setFilter(e.target.value)} placeholder={tr('جستجوی گفتگو')} />
         </header>
         {error && <p role="alert" onClick={() => setError('')}>{tr(error)}</p>}
