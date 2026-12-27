@@ -1,0 +1,6 @@
+import { tr } from './i18n';
+import { io } from 'socket.io-client';
+export const socket = io({ autoConnect: false, auth: cb => cb({ token: localStorage.getItem('dg') }) });
+export const call = <T = any>(name: string, args: object = {}) => new Promise<T>((res, rej) =>
+  socket.timeout(30000).emit(name, args, (err: Error | null, r: { data: T; error?: string }) =>
+    err ? rej(new Error(tr('پاسخی از سرور نرسید'))) : r.error ? rej(new Error(r.error)) : res(r.data)));
