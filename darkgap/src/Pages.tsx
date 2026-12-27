@@ -76,10 +76,11 @@ export const profileImage = async (file: File) => {
   return shrink(file);
 };
 
-export function UserProfile(p: { id: string; name: string; status: string; pic: ReactNode; username?: string; bio?: string | null;
+export function UserProfile(p: { id: string; targetUserId?: string; botUserId?: string; name: string; status: string; pic: ReactNode; username?: string; bio?: string | null;
   msgs: { id: string; body: string; file_id: string | null; file_name: string | null }[]; close: () => void; children?: ReactNode;
   groups?: { id: string; name: string }[]; open?: (id: string) => void; message?: () => void;
-  verified?: boolean; banned?: boolean; canManagePhotos?: boolean; bot?: boolean }) {
+  verified?: boolean; banned?: boolean; canManagePhotos?: boolean; bot?: boolean; online?: boolean;
+  presenceMode?: 'online' | 'offline' | 'dnd'; customStatus?: string | null; banner?: string | null }) {
   const [tab, setTab] = useState('media');
   const [muted, setMuted] = useState(list('muted').includes(p.id));
   const [menu, setMenu] = useState(false);
@@ -95,8 +96,12 @@ export function UserProfile(p: { id: string; name: string; status: string; pic: 
     setVerified(result.verified); setBanned(result.banned); setMenu(false); setBotError('');
   }, e => setBotError(e.message));
   const [botError, setBotError] = useState('');
-  const botEdit = (data: object) => call('botEdit', { target: p.username, ...data }).then(() => { setMenu(false); setBotError(''); }, e => setBotError(e.message));
+  const botEdit = (data: object) => call('botEdit', { target: p.username, targetId: p.botUserId || p.targetUserId, ...data }).then(() => { setMenu(false); setBotError(''); }, e => setBotError(e.message));
   const botAsk = (field: string, label: string) => ask(tr(label), '').then(v => v !== null && v.trim() && botEdit({ [field]: v }));
+  const userAsk = (field: string, label: string) => ask(tr(label), field === 'username' ? (p.username || '') : '').then(v => {
+    if (v === null || !p.targetUserId) return;
+    return call('adminProfileEdit', { targetId:p.targetUserId, [field]:v }).then(() => { setMenu(false); setBotError(''); }, e => setBotError(e.message));
+  });
   const toggleBlock = () => call('block', { user: p.username, on: !isBlocked }).then(() => { setBlocked(!isBlocked); setMenu(false); }, () => {});
   const [view, setView] = useState(false);
   const media = /\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i, voice = /\.(weba|ogg|mp3|m4a|wav)$/i;
@@ -112,11 +117,14 @@ export function UserProfile(p: { id: string; name: string; status: string; pic: 
         <button className="row" onClick={() => adminAction(verified ? 'unverify' : 'verify')}>{verified ? tr('گرفتن تیک آبی') : tr('دادن تیک آبی')}</button>
         <button className="row danger" onClick={() => adminAction(banned ? 'unban' : 'ban')}>{banned ? tr('آنبن این اکانت') : tr('بن این اکانت')}</button>
         <button className="row danger" onClick={toggleBlock}>{isBlocked ? tr('رفع مسدودی') : tr('مسدود کردن')}</button>
+        <button className="row" onClick={() => userAsk('display','تنظیم نام')}>{tr('تنظیم نام')}</button>
+        <button className="row" onClick={() => userAsk('username','تنظیم آیدی')}>{tr('تنظیم آیدی')}</button>
+        <button className="row" onClick={() => userAsk('bio','تنظیم بیو')}>{tr('تنظیم بیو')}</button>
       </div>}
       {menu && official && boss && <div className="card pop">
         <button className="row" onClick={() => botAsk('name', 'تنظیم نام')}>{tr('تنظیم نام')}</button>
         <button className="row" onClick={() => botAsk('bio', 'تنظیم بیو')}>{tr('تنظیم بیو')}</button>
-        <label className="row">{tr('تنظیم پروفایل')}<input type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) shrink(f).then(avatar => botEdit({ avatar }), () => setBotError('عکس خوانده نشد')); }} /></label>
+        <label className="row">{tr('تنظیم پروفایل')}<input type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) profileImage(f).then(avatar => botEdit({ avatar }), error => setBotError((error as Error).message)); }} /></label>
         <button className="row" onClick={() => botAsk('username', 'تنظیم آیدی')}>{tr('تنظیم آیدی')}</button>
         <button className="row danger" onClick={() => botEdit({ avatar: null })}>{tr('حذف عکس پروفایل')}</button>
       </div>}
@@ -124,7 +132,19 @@ export function UserProfile(p: { id: string; name: string; status: string; pic: 
         ? <button className="row danger" onClick={toggleBlock}>{isBlocked ? tr('رفع مسدودی') : tr('مسدود کردن')}</button>
         : <button className="row" onClick={share}><Share2 size={18} />{tr('اشتراک نام')}</button>}</div>}
       {view && <Photos owner={p.username ?? p.id} mine={!!p.canManagePhotos || (!!p.bot && boss)} close={() => setView(false)} />}
-      <div className="hero big"><div onClick={() => setView(true)}>{p.pic}</div><h2>{p.name}<Badge user={p.username} verified={verified} /></h2><small>{p.status}</small></div>
+      <div className="profile-banner" style={p.banner ? { backgroundImage: 'url(' + p.banner + ')' } : undefined} />
+      <div className="profile-identity">
+        <div className="profile-avatar">
+          <div onClick={() => setView(true)}>{p.pic}</div>
+          {p.online && !p.banned && <i className={'presence-dot ' + presenceTone({online:p.online,presence_mode:p.presenceMode})} />}
+          {p.presenceMode === 'dnd' && <i className="presence-dot dnd" />}
+        </div>
+        <div className="profile-names">
+          <h2>{p.name}<Badge user={p.username} verified={verified} /></h2>
+          {p.customStatus && <span className="status-chip">{p.customStatus}</span>}
+          <small>{p.status}</small>
+        </div>
+      </div>
       <div className="trio">
         <button onClick={p.message ?? p.close}><MessageCircle />{tr('پیام')}</button>
         <button onClick={() => { flip('muted', p.id); setMuted(!muted); }}>{muted ? <BellOff /> : <Bell />}{muted ? tr('با صدا') : tr('بی‌صدا')}</button>
