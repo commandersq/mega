@@ -74,7 +74,7 @@ export function UserProfile(p: { id: string; name: string; status: string; pic: 
       {menu && !official && !boss && <div className="card pop">{p.username
         ? <button className="row danger" onClick={toggleBlock}>{isBlocked ? tr('رفع مسدودی') : tr('مسدود کردن')}</button>
         : <button className="row" onClick={share}><Share2 size={18} />{tr('اشتراک نام')}</button>}</div>}
-      {view && <Photos owner={p.username ?? p.id} mine={!!p.canManagePhotos} close={() => setView(false)} />}
+      {view && <Photos owner={p.username ?? p.id} mine={!!p.canManagePhotos || (!!p.bot && boss)} close={() => setView(false)} />}
       <div className="hero big"><div onClick={() => setView(true)}>{p.pic}</div><h2>{p.name}<Badge user={p.username} verified={verified} /></h2><small>{p.status}</small></div>
       <div className="trio">
         <button onClick={p.message ?? p.close}><MessageCircle />{tr('پیام')}</button>
