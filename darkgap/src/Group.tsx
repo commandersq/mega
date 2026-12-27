@@ -5,8 +5,9 @@ import { tr } from './i18n';
 import { ask } from './dialog';
 import { Channel } from './Make';
 import { Badge } from './Badge';
+import { presenceTone } from './Pages';
 
-type M = { denied: string[]; user_id: string; role: string; muted: boolean; online: boolean; profiles: { username: string; verified?: boolean } };
+type M = { denied: string[]; user_id: string; role: string; muted: boolean; online: boolean; hide?: boolean; presence_mode?: 'online' | 'offline' | 'dnd'; custom_status?: string | null; profiles: { username: string; verified?: boolean; custom_status?: string | null; presence_mode?: 'online' | 'offline' | 'dnd'; hide?: boolean } };
 type Room = { id: string; kind: string; about: string | null; locked: boolean; public: boolean; link: string | null; count: number; members: M[] };
 export default function Group({ room, me, edit, profile }: { room: Room; me: string; edit: () => void; profile: (u: string) => void }) {
   const [menu, setMenu] = useState('');
@@ -22,7 +23,8 @@ export default function Group({ room, me, edit, profile }: { room: Room; me: str
   const item = (label: string, action: string, user: string) => <button onClick={() => act('moderate', { user, action })}>{tr(label)}</button>;
   const list = <>{room.members.map(m => <div key={m.user_id}>
     <div className="member">
-      <button className="row" onClick={() => profile(m.profiles.username)}><span><b>{m.profiles.username}<Badge user={m.profiles.username} verified={m.profiles.verified} />{m.online && <span className="dot" />}</b>
+      <button className="row" onClick={() => profile(m.profiles.username)}><span><b>{m.profiles.username}<Badge user={m.profiles.username} verified={m.profiles.verified} /><i className={'presence-dot inline ' + presenceTone({online:m.online,hide:m.profiles.hide,presence_mode:m.profiles.presence_mode})} /></b>
+        {m.profiles.custom_status && <small className="status-chip">{m.profiles.custom_status}</small>}
         <small>{m.role === 'owner' ? tr('مالک') : m.role === 'admin' ? tr('ادمین') : m.muted ? tr('ارسال بسته') : tr('عضو')}</small></span></button>
       {admin && m.user_id !== me && m.role !== 'owner' && (owner || m.role === 'member') && <button aria-label="more" onClick={() => setMenu(menu === m.user_id ? '' : m.user_id)}><MoreVertical size={20} /></button>}
     </div>
