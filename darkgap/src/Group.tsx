@@ -23,8 +23,8 @@ export default function Group({ room, me, edit, profile }: { room: Room; me: str
   const item = (label: string, action: string, user: string) => <button onClick={() => act('moderate', { user, action })}>{tr(label)}</button>;
   const list = <>{room.members.map(m => <div key={m.user_id}>
     <div className="member">
-      <button className="row" onClick={() => profile(m.profiles.username)}><span><b>{m.profiles.username}<Badge user={m.profiles.username} verified={m.profiles.verified} /><i className={'presence-dot inline ' + presenceTone({online:m.online,hide:m.profiles.hide,presence_mode:m.profiles.presence_mode})} /></b>
-        {m.profiles.custom_status && <small className="status-chip">{m.profiles.custom_status}</small>}
+      <button className="row" onClick={() => profile(m.profiles.username)}><span><b>{m.profiles.username}<Badge user={m.profiles.username} verified={m.profiles.verified} /></b>
+        {m.profiles.custom_status && <small className="status-chip">{presenceTone({online:m.online,hide:m.profiles.hide,presence_mode:m.profiles.presence_mode}) !== 'none' && <i className={'chat-status-dot ' + presenceTone({online:m.online,hide:m.profiles.hide,presence_mode:m.profiles.presence_mode})} />}{m.profiles.custom_status}</small>}
         <small>{m.role === 'owner' ? tr('مالک') : m.role === 'admin' ? tr('ادمین') : m.muted ? tr('ارسال بسته') : tr('عضو')}</small></span></button>
       {admin && m.user_id !== me && m.role !== 'owner' && (owner || m.role === 'member') && <button aria-label="more" onClick={() => setMenu(menu === m.user_id ? '' : m.user_id)}><MoreVertical size={20} /></button>}
     </div>
