@@ -29,7 +29,7 @@ export async function official(q, me) {
     c as (insert into chats(kind,pair) select 'dm', $3 from w on conflict(pair) do update set pair=excluded.pair returning id),
     m as (insert into members(chat_id,user_id) select c.id, x from c, unnest(array[$1,$2]::uuid[]) x on conflict do nothing)
     insert into messages(chat_id,sender,body) select c.id, $2,
-      'سلام ' || u.name || '، به DarkGap خوش آمدی! 🎉' || E'\\n' || 'حساب @' || u.username || ' با موفقیت ساخته شد. تبریک!' || E'\\n' ||
+      'سلام ' || u.name || '، به پیام خوش آمدی! 🎉' || E'\\n' || 'حساب @' || u.username || ' با موفقیت ساخته شد. تبریک!' || E'\\n' ||
       'اینجا چت خصوصی، گروه، کانال، پیام‌های ذخیره‌شده و ارسال فایل داری.' || E'\\n' || 'کانال رسمی ما: @' || $4 from c, u`,
     [me, bot.id, [me, bot.id].sort().join(), CHANNEL]);
 }
