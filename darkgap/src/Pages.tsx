@@ -9,7 +9,7 @@ import Attachment from './File';
 import { ask, copy } from './dialog';
 import { Pencil, Settings, User, MessageCircle, Lock, Bell, BellOff, Database, Folder, Laptop, Camera, ArrowRight, MoreVertical, Search, Share2, Users, Megaphone, UserPlus, Link, Bookmark, Globe } from 'lucide-react';
 
-export type Me = { username: string; display: string | null; bio: string | null; avatar: string | null; hide: boolean; verified: boolean };
+export type Me = { username: string; display: string | null; bio: string | null; avatar: string | null; hide: boolean; verified: boolean; custom_status: string | null; banner: string | null; birthday: string | null; presence_mode: 'online' | 'offline' | 'dnd' };
 type Props = { page: string; go: (p: string) => void; contacts: { username: string; name: string; status: string; pic: ReactNode; open: () => void }[];
   light: boolean; toggle: () => void; size: number; setSize: (n: number) => void; password: () => void; logout: () => void; make: (k: string) => void; start: (u: string) => void; join: (id: string) => void };
 
@@ -32,6 +32,49 @@ export const shrink = async (file: File) => {
 };
 const Row = ({ icon, color, title, sub, on }: { icon: ReactNode; color: string; title: string; sub: string; on: () => void }) =>
   <button className="row" onClick={on}><i className="tile" style={{ background: color }}>{icon}</i><span><b>{title}</b><small>{sub}</small></span></button>;
+
+type PresenceInfo = { online?: boolean; hide?: boolean; seen?: string | null; banned?: boolean; presence_mode?: 'online' | 'offline' | 'dnd' };
+export const presenceLabel = (p: PresenceInfo) => {
+  if (p.banned) return tr('آخرین بازدید خیلی وقت پیش');
+  if (p.hide) return tr('بازدید به تازگی');
+  if (p.presence_mode === 'dnd') return tr('مزاحم نشوید');
+  if (p.presence_mode === 'offline') return tr('آفلاین');
+  if (p.online) return tr('آنلاین');
+  if (!p.seen) return tr('آفلاین');
+  const days = Math.floor(Math.max(0, Date.now() - new Date(p.seen).getTime()) / 86400000);
+  if (days < 7) return tr('بازدید به تازگی');
+  if (days < 14) return tr('آخرین بازدید ۱ هفته پیش');
+  if (days < 30) return tr('چند هفته پیش');
+  if (days < 60) return tr('ماه‌ها پیش');
+  return tr('خیلی وقت پیش');
+};
+export const presenceTone = (p: PresenceInfo) => {
+  if (p.hide) return 'none';
+  if (p.presence_mode === 'dnd') return 'dnd';
+  if (p.presence_mode === 'offline') return 'offline';
+  return p.online ? 'online' : 'offline';
+};
+export const shrinkBanner = async (file: File) => {
+  if (!file.type.startsWith('image/')) throw new Error('فقط تصویر قابل انتخاب است');
+  const img = await createImageBitmap(file), canvas = document.createElement('canvas');
+  canvas.width = 1280; canvas.height = 360;
+  const scale = Math.max(canvas.width / img.width, canvas.height / img.height);
+  const width = img.width * scale, height = img.height * scale;
+  canvas.getContext('2d')!.drawImage(img, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+  return canvas.toDataURL('image/jpeg', 0.76);
+};
+export const profileImage = async (file: File) => {
+  if (file.type === 'image/gif') {
+    if (file.size > 100 * 1024) throw new Error('حجم GIF پروفایل باید کمتر از ۱۰۰ کیلوبایت باشد');
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('عکس خوانده نشد'));
+      reader.onerror = () => reject(new Error('عکس خوانده نشد'));
+      reader.readAsDataURL(file);
+    });
+  }
+  return shrink(file);
+};
 
 export function UserProfile(p: { id: string; name: string; status: string; pic: ReactNode; username?: string; bio?: string | null;
   msgs: { id: string; body: string; file_id: string | null; file_name: string | null }[]; close: () => void; children?: ReactNode;
