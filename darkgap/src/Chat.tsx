@@ -18,7 +18,7 @@ import Attachment from './File';
 import Pages, { UserProfile, pref, presenceLabel, presenceTone } from './Pages';
 import { MessageCircle, Users, Settings, CircleUser, Search, Paperclip, Mic, Square, SendHorizontal, Check, ArrowRight, PenLine, ArrowUp, ChevronDown, ChevronUp, Reply, Copy, Forward, Pin, Trash2, Pencil, CheckCheck, X } from 'lucide-react';
 
-type Room = { id: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; hide: boolean; presence_mode: 'online' | 'offline' | 'dnd'; custom_status: string | null; banner: string | null; online: boolean; bot: boolean; monthly: number | null; denied: string[]; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean; hide: boolean; custom_status: string | null; presence_mode: 'online' | 'offline' | 'dnd' } }[] };
+type Room = { id: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; hide: boolean; i_blocked: boolean; blocked_me: boolean; presence_mode: 'online' | 'offline' | 'dnd'; custom_status: string | null; banner: string | null; online: boolean; bot: boolean; monthly: number | null; denied: string[]; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean; hide: boolean; custom_status: string | null; presence_mode: 'online' | 'offline' | 'dnd' } }[] };
 type Msg = { id: string; sender: string; body: string; created_at: string; edited_at: string | null; reply_to: string | null; buttons: [string, string][][] | null; file_id: string | null; album: string | null; size: number | null; duration: number | null; file_name: string | null; reactions: Record<string, string>; forwarded: string | null };
 
 const emojis = raw.trim().split(/\s+/);
@@ -252,25 +252,25 @@ export default function Chat({ me }: { me: string }) {
   const photo = (r: Room) => r.kind === 'dm' ? r.members.find(m => m.user_id !== me)?.profiles.avatar : r.avatar;
   const contacts = rooms.filter(r => r.kind === 'dm').map(r => {
     const m = r.members.find(x => x.user_id !== me)!;
-    const tone = presenceTone({ online:m.online, hide:m.hide, presence_mode:m.presence_mode, banned:m.profiles.banned });
+    const tone = presenceTone({ online:m.online, hide:m.hide, presence_mode:m.presence_mode, banned:m.profiles.banned || m.i_blocked || m.blocked_me });
     return { username:m.profiles.username, name:name(r),
       pic:<span className="avatar-presence">{avatar(name(r),photo(r))}{tone !== 'none' && <i className={'presence-dot ' + tone} />}</span>,
       customStatus:m.custom_status, online:m.online, open:() => { setPage('chats'); pick(r.id); },
-      status:m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : presenceLabel({online:m.online,hide:m.hide,presence_mode:m.presence_mode,seen:m.seen,banned:m.profiles.banned}) };
+      status:m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : presenceLabel({online:m.online,hide:m.hide,presence_mode:m.presence_mode,seen:m.seen,banned:m.profiles.banned || m.i_blocked || m.blocked_me}) };
   });
   const logout = () => call('logout').finally(() => { localStorage.removeItem('dg'); location.reload(); });
   const channelReadOnly = !owner && (room?.kind === 'channel' || (room?.kind === 'group' && (room.locked || !!myRole?.muted)));
   const shown = msgs.filter(m => m.body.toLowerCase().includes(query.toLowerCase()));
 
   const other = room?.kind === 'dm' ? room.members.find(m => m.user_id !== me) : undefined;
-  const status = !room ? '' : other?.bot ? `${other.monthly} ${tr('کاربر ماهانه')}` : typing === room.id ? tr('در حال تایپ…') : other ? presenceLabel({online:other.online,hide:other.hide,presence_mode:other.presence_mode,seen:other.seen,banned:other.profiles.banned})
+  const status = !room ? '' : other?.bot ? `${other.monthly} ${tr('کاربر ماهانه')}` : typing === room.id ? tr('در حال تایپ…') : other ? presenceLabel({online:other.online,hide:other.hide,presence_mode:other.presence_mode,seen:other.seen,banned:other.profiles.banned || other.i_blocked || other.blocked_me})
     : room.kind === 'saved' ? '' : `${room.count} ${tr('عضو')}`;
 
   const shared = (u: string) => rooms.filter(r => r.kind === 'group' && r.members.some(m => m.profiles.username === u)).map(r => ({ id: r.id, name: name(r) }));
   const find = (u: string) => {
     const dm = rooms.find(r => r.kind === 'dm' && r.members.some(m => m.profiles.username === u && m.user_id !== me));
     const m = rooms.flatMap(r => r.members).find(x => x.profiles.username === u);
-    return { dm:dm?.id, groups:shared(u), status:!m ? '' : m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : presenceLabel({online:m.online,hide:m.hide,presence_mode:m.presence_mode,seen:m.seen,banned:m.profiles.banned}) };
+    return { dm:dm?.id, groups:shared(u), status:!m ? '' : m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : presenceLabel({online:m.online,hide:m.hide,presence_mode:m.presence_mode,seen:m.seen,banned:m.profiles.banned || m.i_blocked || m.blocked_me}) };
   };
   const chosen = msgs.filter(m => picked.includes(m.id));
   const removeAll = () => askDelete(tr('این پیام‌ها حذف شوند؟'), chosen.every(m => m.sender === me || owner) ? tr('برای بقیه هم حذف شود') : undefined).then(async r => { if (r === null) return; for (const m of chosen) await remove(m, r === 'all'); setPicked([]); });
@@ -340,7 +340,7 @@ export default function Chat({ me }: { me: string }) {
           <header>
             <button className="icon back" aria-label={tr('بازگشت')} onClick={() => setActive('')}><ArrowRight /></button>
             <button className="title" onClick={() => setInfo(!info)}>
-              {other ? <span className="avatar-presence">{avatar(name(room), photo(room))}{presenceTone({online:other.online,hide:other.hide,presence_mode:other.presence_mode,banned:other.profiles.banned}) !== 'none' && <i className={'presence-dot ' + presenceTone({online:other.online,hide:other.hide,presence_mode:other.presence_mode,banned:other.profiles.banned})} />}</span> : avatar(name(room), photo(room))}
+              {other ? <span className="avatar-presence">{avatar(name(room), photo(room))}{presenceTone({online:other.online,hide:other.hide || other.i_blocked || other.blocked_me,presence_mode:other.presence_mode,banned:other.profiles.banned}) !== 'none' && <i className={'presence-dot ' + presenceTone({online:other.online,hide:other.hide,presence_mode:other.presence_mode,banned:other.profiles.banned})} />}</span> : avatar(name(room), photo(room))}
               <span><b>{name(room)}<Badge user={other?.profiles.username ?? room.link} verified={other?.profiles.verified} /></b>
                 {other?.custom_status && <small className="status-chip">{other.custom_status}</small>}
                 <small>{status}</small></span>
@@ -382,7 +382,7 @@ export default function Chat({ me }: { me: string }) {
                     if (held.current) held.current = false;
                     else setPicked(picked.includes(m.id) ? picked.filter(x => x !== m.id) : [...picked, m.id]);
                   }}>
-                  {room.kind === 'group' && m.sender !== me && <b className="who" onClick={e => { e.stopPropagation(); const u = who(m.sender); if (u) setMention(u); }}>{who(m.sender)}<Badge user={who(m.sender)} verified={room.members.find(x => x.user_id === m.sender)?.profiles.verified} /></b>}
+                  {room.kind === 'group' && m.sender !== me && <b className="who" onClick={e => { e.stopPropagation(); const u = who(m.sender); if (u) setMention(u); }}>{who(m.sender)}<Badge user={who(m.sender)} verified={room.members.find(x => x.user_id === m.sender)?.profiles.verified} />{room.members.find(x => x.user_id === m.sender)?.custom_status && <small className="status-chip">{room.members.find(x => x.user_id === m.sender)?.custom_status}</small>}</b>}
                   {m.forwarded && <b>{tr('فوروارد از')} {m.forwarded}</b>}
                   {m.reply_to && <blockquote dir="auto">{msgs.find(x => x.id === m.reply_to)?.body.slice(0, 80) ?? tr('پیام قدیمی‌تر')}</blockquote>}
                   {m.file_id && <div className={m.album ? 'album' : ''}>{(m.album ? shown.filter(x => x.album === m.album) : [m]).map(x => <Attachment key={x.id} id={x.id} name={x.file_name ?? 'file'} size={x.size} duration={x.duration} />)}</div>}
