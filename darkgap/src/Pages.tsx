@@ -79,7 +79,7 @@ export const profileImage = async (file: File) => {
 export function UserProfile(p: { id: string; targetUserId?: string; botUserId?: string; name: string; status: string; pic: ReactNode; username?: string; bio?: string | null;
   msgs: { id: string; body: string; file_id: string | null; file_name: string | null }[]; close: () => void; children?: ReactNode;
   groups?: { id: string; name: string }[]; open?: (id: string) => void; message?: () => void;
-  verified?: boolean; banned?: boolean; canManagePhotos?: boolean; bot?: boolean; online?: boolean;
+  verified?: boolean; banned?: boolean; canManagePhotos?: boolean; bot?: boolean; online?: boolean; hide?: boolean;
   presenceMode?: 'online' | 'offline' | 'dnd'; customStatus?: string | null; banner?: string | null }) {
   const [tab, setTab] = useState('media');
   const [muted, setMuted] = useState(list('muted').includes(p.id));
@@ -136,8 +136,8 @@ export function UserProfile(p: { id: string; targetUserId?: string; botUserId?: 
       <div className="profile-identity">
         <div className="profile-avatar">
           <div onClick={() => setView(true)}>{p.pic}</div>
-          {p.online && !p.banned && <i className={'presence-dot ' + presenceTone({online:p.online,presence_mode:p.presenceMode})} />}
-          {p.presenceMode === 'dnd' && <i className="presence-dot dnd" />}
+          {presenceTone({online:p.online,hide:p.hide,banned:p.banned,presence_mode:p.presenceMode}) !== 'none'
+            && <i className={'presence-dot ' + presenceTone({online:p.online,hide:p.hide,banned:p.banned,presence_mode:p.presenceMode})} />}
         </div>
         <div className="profile-names">
           <h2>{p.name}<Badge user={p.username} verified={verified} /></h2>
