@@ -19,6 +19,10 @@ jobs:
       - name: Install dependencies
         working-directory: darkgap
         run: npm install --no-audit --no-fund
+      - name: Check server syntax
+        run: node --check darkgap/server.js
+      - name: Check Python syntax
+        run: python -m py_compile run_all.py darkgap/image_to_gif.py
       - name: Build frontend
         working-directory: darkgap
         run: npm run build
