@@ -342,7 +342,7 @@ export default function Chat({ me }: { me: string }) {
           </header>
           {info && <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id}
             targetUserId={other?.user_id} botUserId={other?.bot ? other.user_id : undefined} name={name(room)} status={status}
-            online={other?.online} hide={other?.hide} presenceMode={other?.presence_mode} customStatus={other?.custom_status} banner={other?.banner}
+            online={other?.online} hide={other?.hide || other?.i_blocked || other?.blocked_me} presenceMode={other?.presence_mode} customStatus={other?.custom_status} banner={other?.banner}
             pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio}
             verified={other?.profiles.verified} banned={other?.profiles.banned} bot={other?.bot}
             canManagePhotos={!!room && (room.kind === 'group' || room.kind === 'channel') && room.members.some(m => m.user_id === me && m.role === 'owner')}
