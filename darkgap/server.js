@@ -238,7 +238,7 @@ const api = {
     if (data.bio !== undefined) set('bio', String(data.bio || '').trim().slice(0,140) || null);
     if (data.avatar !== undefined) {
       const avatar = data.avatar;
-      if (avatar !== null && (typeof avatar !== 'string' || avatar.length > 150000 || !/^data:image\\/(jpeg|gif|webp|png);base64,/.test(avatar))) throw new Bad('عکس نامعتبر است');
+      if (avatar !== null && (typeof avatar !== 'string' || avatar.length > 150000 || !/^data:image\/(jpeg|gif|webp|png);base64,/.test(avatar))) throw new Bad('عکس نامعتبر است');
       set('avatar', avatar);
       if (avatar) await q('insert into photos(owner,data) select $1::uuid,$2::text where not exists(select 1 from photos where owner=$1::uuid and data=$2::text)', [me,avatar]);
       else await q('delete from photos where owner=$1', [me]);
@@ -252,7 +252,7 @@ const api = {
     }
     if (data.birthday !== undefined) {
       const birthday = data.birthday ? String(data.birthday) : null;
-      if (birthday && !/^\\d{4}-\\d{2}-\\d{2}$/.test(birthday)) throw new Bad('تاریخ تولد نامعتبر است');
+      if (birthday && !/^\d{4}-\d{2}-\d{2}$/.test(birthday)) throw new Bad('تاریخ تولد نامعتبر است');
       if (birthday) {
         const d = new Date(birthday + 'T00:00:00Z');
         if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0,10) !== birthday || d > new Date()) throw new Bad('تاریخ تولد نامعتبر است');
