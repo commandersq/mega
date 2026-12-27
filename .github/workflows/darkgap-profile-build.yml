@@ -27,6 +27,8 @@ jobs:
       - name: Build frontend
         working-directory: darkgap
         run: npm run build
+      - name: Build production Docker image
+        run: docker build --pull -t darkgap-validation:ci .
       - name: Run storage tests
         working-directory: darkgap
         run: npm test
