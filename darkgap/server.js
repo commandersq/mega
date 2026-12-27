@@ -224,13 +224,13 @@ const api = {
     if ((await role(chat, me)).role === 'member') throw new Bad('مجاز نیست');
     return q('select l.id,l.action,l.at,a.username actor,t.username target from audit l join users a on a.id=l.actor left join users t on t.id=l.target where chat_id=$1 order by l.at desc limit 50', [chat]);
   },
-  rooms: async me => (await q(`select c.id,c.kind,c.title,c.about,c.avatar,c.locked,(select archived from members where chat_id=c.id and user_id=$1) archived,(select closed from members where chat_id=c.id and user_id=$1) closed,c.pinned,(select body from messages where id=c.pinned) pinned_body,c.public,c.link,(select json_agg(json_build_object('user_id',u.id,'role',m.role,'muted',m.muted,'bot',u.bot,'monthly',case when u.bot then (select count(distinct x.user_id) from members x join members b on b.chat_id=x.chat_id and b.user_id=u.id join chats d on d.id=x.chat_id and d.kind='dm' where x.user_id<>u.id and exists(select 1 from sessions z where z.user_id=x.user_id and z.active>now()-interval '30 days')) end,'denied',m.denied,'read_at',m.read_at,'seen',u.seen,'hide',u.hide,'presence_mode',u.presence_mode,'custom_status',u.custom_status,'banner',u.banner,'i_blocked',exists(select 1 from blocks bl where bl.user_id=$1 and bl.blocked=u.id),'blocked_me',exists(select 1 from blocks bl where bl.user_id=u.id and bl.blocked=$1),'profiles',json_build_object('username',u.username,'display',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then 'اکانت بن‌شده' else u.display end,'bio',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.bio end,'avatar',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.avatar end,'verified',u.verified,'hide',u.hide,'custom_status',u.custom_status,'presence_mode',u.presence_mode,'banned',exists(select 1 from user_bans ub where ub.user_id=u.id))))
+  rooms: async me => (await q(`select c.id,c.kind,c.title,c.about,c.avatar,c.locked,(select archived from members where chat_id=c.id and user_id=$1) archived,(select closed from members where chat_id=c.id and user_id=$1) closed,c.pinned,(select body from messages where id=c.pinned) pinned_body,c.public,c.link,(select json_agg(json_build_object('user_id',u.id,'role',m.role,'muted',m.muted,'bot',u.bot,'monthly',case when u.bot then (select count(distinct x.user_id) from members x join members b on b.chat_id=x.chat_id and b.user_id=u.id join chats d on d.id=x.chat_id and d.kind='dm' where x.user_id<>u.id and exists(select 1 from sessions z where z.user_id=x.user_id and z.active>now()-interval '30 days')) end,'denied',m.denied,'read_at',m.read_at,'seen',u.seen,'hide',u.hide,'presence_mode',u.presence_mode,'banner',u.banner,'i_blocked',exists(select 1 from blocks bl where bl.user_id=$1 and bl.blocked=u.id),'blocked_me',exists(select 1 from blocks bl where bl.user_id=u.id and bl.blocked=$1),'profiles',json_build_object('username',u.username,'display',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then 'اکانت بن‌شده' else u.display end,'bio',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.bio end,'avatar',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.avatar end,'verified',u.verified,'hide',u.hide,'presence_mode',u.presence_mode,'banned',exists(select 1 from user_bans ub where ub.user_id=u.id))))
     from members m join users u on u.id=m.user_id where m.chat_id=c.id) members,
     (select json_build_object('body',body,'at',created_at) from messages where chat_id=c.id and created_at>(select gone from members where chat_id=messages.chat_id and user_id=$1) and not exists(select 1 from hidden h where h.message_id=messages.id and h.user_id=$1) order by created_at desc limit 1) last,
     (select count(*)::int from messages x join members me on me.chat_id=x.chat_id and me.user_id=$1 where x.chat_id=c.id and x.sender<>$1 and x.created_at>me.read_at) unread
     from chats c where exists(select 1 from members where chat_id=c.id and user_id=$1)
     order by coalesce((select max(created_at) from messages where chat_id=c.id),c.created_at) desc`, [me])).map(r => ({ ...r, count: r.members.length, members: r.members.filter(m => r.kind !== 'channel' || m.role !== 'member' || m.user_id === me || r.members.some(x => x.user_id === me && x.role !== 'member')).map(m => ({ ...m, seen: m.hide ? null : m.seen, online: !m.hide && m.presence_mode !== 'offline' && io.sockets.adapter.rooms.has(m.user_id) })) })),
-  me: async me => (await q('select username,display,bio,avatar,hide,verified,custom_status,banner,birthday,presence_mode from users where id=$1', [me]))[0],
+  me: async me => (await q('select username,display,bio,avatar,hide,verified,banner,birthday,presence_mode from users where id=$1', [me]))[0],
   async profile(me, data) {
     const updates = [], values = [];
     const set = (column, value) => { values.push(value); updates.push(column + '=$' + values.length); };
@@ -244,7 +244,6 @@ const api = {
       else await q('delete from photos where owner=$1', [me]);
     }
     if (data.hide !== undefined) set('hide', !!data.hide);
-    if (data.custom_status !== undefined) set('custom_status', String(data.custom_status || '').trim().slice(0,50) || null);
     if (data.banner !== undefined) {
       const banner = data.banner;
       if (banner !== null && (typeof banner !== 'string' || banner.length > 500000 || !banner.startsWith('data:image/jpeg;base64,'))) throw new Bad('بنر نامعتبر است');
@@ -315,7 +314,7 @@ const api = {
         case when exists(select 1 from user_bans b where b.user_id=users.id) then 'اکانت بن‌شده' else coalesce(display,username) end title,
         case when exists(select 1 from user_bans b where b.user_id=users.id) then null else bio end about,
         case when exists(select 1 from user_bans b where b.user_id=users.id) then null else avatar end avatar,
-        verified,hide,seen,presence_mode,custom_status,banner,
+        verified,hide,seen,presence_mode,banner,
         exists(select 1 from user_bans b where b.user_id=users.id) banned,
         exists(select 1 from blocks bl where bl.user_id=$2 and bl.blocked=users.id) as i_blocked,
         exists(select 1 from blocks bl where bl.user_id=users.id and bl.blocked=$2) as blocked_me
