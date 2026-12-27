@@ -60,7 +60,7 @@ self.addEventListener('fetch', event => {
   event.respondWith(fetch(request).catch(() => {
     if (request.mode === 'navigate') {
       return new Response(
-        '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DarkGap</title><body style="font-family:sans-serif;background:#0e0e10;color:white;padding:32px;text-align:center"><h2>اتصال به سرور برقرار نیست</h2><p>برای استفاده از DarkGap، سرور محلی گوشی را در Termux اجرا کنید.</p></body></html>',
+        '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>پیام ● payam messenger</title><body style="font-family:sans-serif;background:#0e0e10;color:white;padding:32px;text-align:center"><h2>اتصال به سرور برقرار نیست</h2><p>برای استفاده از پیام، اتصال اینترنت و سرور را بررسی کنید.</p></body></html>',
         { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
       );
     }
