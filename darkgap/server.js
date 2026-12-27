@@ -508,7 +508,7 @@ io.on('connection', s => {
   for (const [name, fn] of Object.entries(api)) s.on(name, async (args, ack) => {
     if (typeof ack !== 'function') return;
     try {
-      const read = ['rooms', 'msgs', 'link', 'read', 'typing', 'me', 'blocked', 'isOwner', 'tracks', 'photos'].includes(name);
+      const read = ['rooms', 'msgs', 'link', 'read', 'typing', 'me', 'blocked', 'isOwner', 'tracks', 'photos', 'myGifs', 'gifLink'].includes(name);
       const key = s.data.me + (read ? 'r' : ''), n = (hits.get(key) || 0) + 1; hits.set(key, n);
       if (n > (read ? 1500 : 150)) throw new Bad('تلاش زیاد؛ یک دقیقه صبر کنید');
       if (!(await q('update sessions set active=now() where token=$1 and expires>now() returning 1', [s.data.token])).length) return s.disconnect(true);

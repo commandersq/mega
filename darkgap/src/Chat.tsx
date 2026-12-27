@@ -182,8 +182,7 @@ export default function Chat({ me }: { me: string }) {
   async function addNewGif() {
     try {
       const id = await call<string>('start', { names: ['gifbot'] });
-      await call('send', { chat: id, body: '/start' });
-      await loadRooms(); setActive(id); setGifOpen(false);
+      await loadRooms(); setActive(id); setKb(true); setGifOpen(false);
     } catch (e) { fail(e as Error); }
   }
   async function sendSavedGif(file_id: string) {
@@ -333,10 +332,10 @@ export default function Chat({ me }: { me: string }) {
           <Player key={'p' + room.id} chat={room.id} />
           <div className="list" key={room.id} onClick={() => setSel('')}>
             {shown.map((m, i) => m.album && shown[i - 1]?.album === m.album ? null : (
-              <div className="line" key={m.id} id={'m' + m.id} onClick={e => { if (e.target === e.currentTarget) { setPos(e.clientY); setAll(false); setSel(m.id); } }}>
+              <div className="line" key={m.id} id={'m' + m.id} onClick={e => { if (e.target === e.currentTarget) { e.stopPropagation(); setPos(e.clientY); setAll(false); setSel(m.id); } }}>
                 {(!i || day(shown[i - 1].created_at) !== day(m.created_at)) && <div className="day">{day(m.created_at)}</div>}
                 <article className={m.sender === me ? 'mine' : ''} onClick={e => { if (swiped.current) { swiped.current = false; e.stopPropagation(); return; } e.stopPropagation(); setPos(e.clientY); setAll(false); setSel(m.id); }}
-                  onPointerDown={e => { swipeStart.current = { x: e.clientX, y: e.clientY }; held.current = false; clearTimeout(hold.current); if (!picked.length) hold.current = window.setTimeout(() => { held.current = true; setPicked([m.id]); }, 450); }}
+                  onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); swipeStart.current = { x: e.clientX, y: e.clientY }; held.current = false; clearTimeout(hold.current); if (!picked.length) hold.current = window.setTimeout(() => { held.current = true; setPicked([m.id]); }, 450); }}
                   onPointerUp={e => { clearTimeout(hold.current); if (swipeStart.current) { const dx = e.clientX - swipeStart.current.x, dy = e.clientY - swipeStart.current.y; if (Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.25 && !picked.length) { swiped.current = true; setReply(m); setSel(''); } swipeStart.current = null; } }}
                   onPointerLeave={() => clearTimeout(hold.current)} onPointerCancel={() => { clearTimeout(hold.current); swipeStart.current = null; }}
                   onContextMenu={e => e.preventDefault()} data-picked={picked.includes(m.id) || undefined}
