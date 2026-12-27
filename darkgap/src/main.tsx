@@ -56,13 +56,13 @@ function InstallApp() {
         zIndex: 60,
         padding: '10px 16px',
         borderRadius: 24,
-        color: '#fff',
-        background: '#d7263d',
+        color: '#111',
+        background: '#fff',
         boxShadow: '0 6px 24px #0007',
         fontWeight: 800
       }}
     >
-      دانلود و نصب DarkGap
+      دانلود و نصب پیام
     </button>
   );
 }
@@ -90,7 +90,7 @@ function Auth() {
   }
   return (
     <form className="auth" onSubmit={submit}>
-      <h1>DarkGap</h1>
+      <h1>پیام</h1>
       <input name="user" placeholder={tr('نام کاربری')} autoComplete="username" dir="ltr" />
       <input name="pass" type="password" placeholder={tr('رمز عبور')} dir="ltr" />
       {signup && <input name="again" type="password" placeholder={tr('تکرار رمز عبور')} dir="ltr" />}
