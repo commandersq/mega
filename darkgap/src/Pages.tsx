@@ -286,7 +286,7 @@ export default function Pages(p: Props) {
             <div className="birthday-row">
               <input id="birthday" value={birthdayInput} onChange={e => setBirthdayInput(e.target.value.slice(0,8))} placeholder="MM/DD/YY" inputMode="numeric" maxLength={8} />
               <button className="primary" onClick={() => {
-                const match = birthdayInput.trim().match(/^(\\d{2})\\/(\\d{2})\\/(\\d{2})$/);
+                const match = birthdayInput.trim().match(/^(\d{2})\/(\d{2})\/(\d{2})$/);
                 if (!match) { setError(tr('تاریخ را به شکل MM/DD/YY وارد کن')); return; }
                 const month = Number(match[1]), day = Number(match[2]), shortYear = Number(match[3]);
                 const year = shortYear <= 29 ? 2000 + shortYear : 1900 + shortYear;
