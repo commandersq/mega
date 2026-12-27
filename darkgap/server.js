@@ -224,10 +224,11 @@ const api = {
     if (!photo) throw new Bad('عکس پیدا نشد');
     const [userOwner] = await q('select id from users where id=$1', [photo.owner]);
     if (userOwner) {
-      if (photo.owner !== me) throw new Bad('مجاز نیست');
-      await q('delete from photos where id=$1 and owner=$2', [id, me]);
-      await q('update users set avatar=(select data from photos where owner=$1 order by created_at desc limit 1) where id=$1', [me]);
-      await presence(me);
+      const [ownerUser] = await q('select bot from users where id=$1', [photo.owner]);
+      if (photo.owner !== me && !(ownerUser?.bot && await api.isOwner(me))) throw new Bad('مجاز نیست');
+      await q('delete from photos where id=$1 and owner=$2', [id, photo.owner]);
+      await q('update users set avatar=(select data from photos where owner=$1 order by created_at desc limit 1) where id=$1', [photo.owner]);
+      await presence(photo.owner);
       return;
     }
     const [chatOwner] = await q("select c.id from chats c join members m on m.chat_id=c.id where c.id=$1 and m.user_id=$2 and m.role='owner' and c.kind in ('group','channel')", [photo.owner, me]);
