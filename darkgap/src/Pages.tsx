@@ -9,8 +9,8 @@ import Attachment from './File';
 import { ask, copy } from './dialog';
 import { Pencil, Settings, User, MessageCircle, Lock, Bell, BellOff, Database, Folder, Laptop, Camera, ArrowRight, MoreVertical, Search, Share2, Users, Megaphone, UserPlus, Link, Bookmark, Globe } from 'lucide-react';
 
-export type Me = { username: string; display: string | null; bio: string | null; avatar: string | null; hide: boolean; verified: boolean; custom_status: string | null; banner: string | null; birthday: string | null; presence_mode: 'online' | 'offline' | 'dnd' };
-type Props = { page: string; go: (p: string) => void; contacts: { username: string; name: string; status: string; customStatus?: string | null; online?: boolean; statusTone?: string; pic: ReactNode; open: () => void }[];
+export type Me = { username: string; display: string | null; bio: string | null; avatar: string | null; hide: boolean; verified: boolean; banner: string | null; birthday: string | null; presence_mode: 'online' | 'offline' | 'dnd' };
+type Props = { page: string; go: (p: string) => void; contacts: { username: string; name: string; pic: ReactNode; open: () => void }[];
   light: boolean; toggle: () => void; size: number; setSize: (n: number) => void; password: () => void; logout: () => void; make: (k: string) => void; start: (u: string) => void; join: (id: string) => void };
 
 const decodeVapidKey = (value: string) => {
@@ -80,7 +80,7 @@ export function UserProfile(p: { id: string; targetUserId?: string; botUserId?: 
   msgs: { id: string; body: string; file_id: string | null; file_name: string | null }[]; close: () => void; children?: ReactNode;
   groups?: { id: string; name: string }[]; open?: (id: string) => void; message?: () => void;
   verified?: boolean; banned?: boolean; canManagePhotos?: boolean; bot?: boolean; online?: boolean; hide?: boolean;
-  presenceMode?: 'online' | 'offline' | 'dnd'; customStatus?: string | null; banner?: string | null }) {
+  presenceMode?: 'online' | 'offline' | 'dnd'; banner?: string | null }) {
   const [tab, setTab] = useState('media');
   const [muted, setMuted] = useState(list('muted').includes(p.id));
   const [menu, setMenu] = useState(false);
@@ -136,12 +136,13 @@ export function UserProfile(p: { id: string; targetUserId?: string; botUserId?: 
         <div className="profile-banner-identity">
           <div className="profile-avatar">
             <div onClick={() => setView(true)}>{p.pic}</div>
+            {presenceTone({online:p.online,hide:p.hide,banned:p.banned,presence_mode:p.presenceMode}) !== 'none'
+              && <i className={'presence-dot ' + presenceTone({online:p.online,hide:p.hide,banned:p.banned,presence_mode:p.presenceMode})} />}
           </div>
           <div className="profile-names">
             <div className="profile-name-line">
               <h2>{p.name}<Badge user={p.username} verified={verified} /></h2>
-              {p.customStatus && <span className="status-chip"><i className={'chat-status-dot ' + presenceTone({online:p.online,hide:p.hide,banned:p.banned,presence_mode:p.presenceMode})} />{p.customStatus}</span>}
-            </div>
+                </div>
             <small>{p.status}</small>
           </div>
         </div>
@@ -234,7 +235,7 @@ export default function Pages(p: Props) {
       </div>
       {publics.length > 0 && <div className="card">{publics.map(c => <Row key={c.id} icon={<Megaphone />} color="#555" title={c.title} sub={tr('کانال عمومی')} on={() => p.join(c.id)} />)}</div>}
       <div className="card">{p.contacts.length === 0 && <p className="note">{tr('با ساختن گفتگوی خصوصی، مخاطب اینجا دیده می‌شود.')}</p>}
-        {p.contacts.map(c => <button className="row" key={c.username} onClick={c.open}>{c.pic}<span><b className="chat-name-line"><span className="chat-name-text">{c.name}</span>{c.customStatus && <small className="status-chip">{c.statusTone && c.statusTone !== 'none' && <i className={'chat-status-dot ' + c.statusTone} />}{c.customStatus}</small>}</b><small>{c.status}</small></span></button>)}</div>
+        {p.contacts.map(c => <button className="row" key={c.username} onClick={c.open}>{c.pic}<span><b>{c.name}</b></span></button>)}</div>
     </div>
   );
   if (!me) return <div className="page"><p className="note">{tr(error) || tr('در حال بارگذاری…')}</p></div>;
@@ -257,24 +258,16 @@ export default function Pages(p: Props) {
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    save({ display: String(f.get('display')), bio: String(f.get('bio')), custom_status: String(f.get('custom_status')).slice(0,50) }).then(() => setSub(''));
-  }
-  function submitStatus(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    save({ custom_status: String(f.get('status') || '').trim().slice(0,50) });
+    save({ display: String(f.get('display')), bio: String(f.get('bio')) }).then(() => setSub(''));
   }
   const sw = (title: string, on: boolean, act: () => void) => <button className="row" onClick={act}><span><b>{title}</b></span><u className={on ? 'sw on' : 'sw'} /></button>;
   const form = <form className="card new" onSubmit={submit}>
     <input name="display" defaultValue={me.display ?? ''} placeholder={tr('نام نمایشی')} maxLength={40} />
     <input name="bio" defaultValue={me.bio ?? ''} placeholder={tr('بیو')} maxLength={140} />
-    <input name="custom_status" defaultValue={me.custom_status ?? ''} placeholder={tr('وضعیت')} maxLength={50} />
-    <small className="note">{tr('وضعیت حداکثر ۵۰ نویسه است')}</small>
     <button className="primary">{tr('ذخیره')}</button></form>;
   const info = <div className="card info-card">
     <b dir="auto">@{me.username}</b><small>{tr('نام کاربری')}</small>
     {me.bio && <><b dir="auto">{me.bio}</b><small>{tr('بیو')}</small></>}
-    {me.custom_status && <><b className="status-chip">{me.custom_status}</b><small>{tr('وضعیت')}</small></>}
   </div>;
 
   if (sub) return (
@@ -345,12 +338,6 @@ export default function Pages(p: Props) {
         </div>
         {view && <Photos owner={me.username} mine close={() => { setView(false); load(); }} />}
         <div className="profile-names"><h2>{me.display || me.username}<Badge user={me.username} verified={me.verified} /></h2>
-          {me.custom_status && <span className="status-chip">{me.custom_status}</span>}
-          {!settings && <form className="profile-status-edit" onSubmit={submitStatus}>
-            <input name="status" defaultValue={me.custom_status ?? ''} maxLength={50} placeholder={tr('وضعیت')} />
-            <button type="submit">{tr('ذخیره')}</button>
-          </form>}
-          <small>{me.presence_mode === 'dnd' ? tr('مزاحم نشوید') : me.presence_mode === 'offline' ? tr('آفلاین') : tr('آنلاین')}</small>
         </div>
       </div>
       {error && <p role="alert">{tr(error)}</p>}
