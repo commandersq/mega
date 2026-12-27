@@ -30,7 +30,7 @@ const Row = ({ icon, color, title, sub, on }: { icon: ReactNode; color: string; 
 export function UserProfile(p: { id: string; name: string; status: string; pic: ReactNode; username?: string; bio?: string | null;
   msgs: { id: string; body: string; file_id: string | null; file_name: string | null }[]; close: () => void; children?: ReactNode;
   groups?: { id: string; name: string }[]; open?: (id: string) => void; message?: () => void;
-  verified?: boolean; banned?: boolean }) {
+  verified?: boolean; banned?: boolean; canManagePhotos?: boolean }) {
   const [tab, setTab] = useState('media');
   const [muted, setMuted] = useState(list('muted').includes(p.id));
   const [menu, setMenu] = useState(false);
@@ -46,7 +46,7 @@ export function UserProfile(p: { id: string; name: string; status: string; pic: 
     setVerified(result.verified); setBanned(result.banned); setMenu(false); setBotError('');
   }, e => setBotError(e.message));
   const [botError, setBotError] = useState('');
-  const botEdit = (data: object) => call('botEdit', data).then(() => { setMenu(false); setBotError(''); }, e => setBotError(e.message));
+  const botEdit = (data: object) => call('botEdit', { target: p.username, ...data }).then(() => { setMenu(false); setBotError(''); }, e => setBotError(e.message));
   const botAsk = (field: string, label: string) => ask(tr(label), '').then(v => v !== null && v.trim() && botEdit({ [field]: v }));
   const toggleBlock = () => call('block', { user: p.username, on: !isBlocked }).then(() => { setBlocked(!isBlocked); setMenu(false); }, () => {});
   const [view, setView] = useState(false);
@@ -69,11 +69,12 @@ export function UserProfile(p: { id: string; name: string; status: string; pic: 
         <button className="row" onClick={() => botAsk('bio', 'تنظیم بیو')}>{tr('تنظیم بیو')}</button>
         <label className="row">{tr('تنظیم پروفایل')}<input type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) shrink(f).then(avatar => botEdit({ avatar }), () => setBotError('عکس خوانده نشد')); }} /></label>
         <button className="row" onClick={() => botAsk('username', 'تنظیم آیدی')}>{tr('تنظیم آیدی')}</button>
+        <button className="row danger" onClick={() => botEdit({ avatar: null })}>{tr('حذف عکس پروفایل')}</button>
       </div>}
       {menu && !official && !boss && <div className="card pop">{p.username
         ? <button className="row danger" onClick={toggleBlock}>{isBlocked ? tr('رفع مسدودی') : tr('مسدود کردن')}</button>
         : <button className="row" onClick={share}><Share2 size={18} />{tr('اشتراک نام')}</button>}</div>}
-      {view && <Photos owner={p.username ?? p.id} close={() => setView(false)} />}
+      {view && <Photos owner={p.username ?? p.id} mine={!!p.canManagePhotos} close={() => setView(false)} />}
       <div className="hero big"><div onClick={() => setView(true)}>{p.pic}</div><h2>{p.name}<Badge user={p.username} verified={verified} /></h2><small>{p.status}</small></div>
       <div className="trio">
         <button onClick={p.message ?? p.close}><MessageCircle />{tr('پیام')}</button>
