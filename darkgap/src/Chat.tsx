@@ -246,7 +246,7 @@ export default function Chat({ me }: { me: string }) {
     const tone = presenceTone({ online:m.online, hide:m.hide || m.i_blocked || m.blocked_me, presence_mode:m.presence_mode, banned:m.profiles.banned || m.i_blocked || m.blocked_me });
     return { username:m.profiles.username, name:name(r),
       pic:{avatar(name(r),photo(r))},
-      customStatus:m.custom_status, online:m.online, open:() => { setPage('chats'); pick(r.id); },
+      customStatus:m.custom_status, online:m.online, statusTone:tone, open:() => { setPage('chats'); pick(r.id); },
       status:m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : presenceLabel({online:m.online,hide:m.hide,presence_mode:m.presence_mode,seen:m.seen,banned:m.profiles.banned || m.i_blocked || m.blocked_me}) };
   });
   const logout = () => call('logout').finally(() => { localStorage.removeItem('dg'); location.reload(); });
@@ -307,7 +307,7 @@ export default function Chat({ me }: { me: string }) {
           <button key={r.id} className={r.id === active || chats.includes(r.id) ? 'row on' : 'row'} {...press(r.id)}>
             {avatar(name(r), photo(r))}
             <span><b className="chat-name-line"><span className="chat-name-text">{name(r)}</span><Badge user={r.kind === 'dm' ? r.members.find(x => x.user_id !== me)?.profiles.username : r.link} verified={r.kind === 'dm' ? r.members.find(x => x.user_id !== me)?.profiles.verified : false} />
-              {r.kind === 'dm' && r.members.find(x => x.user_id !== me)?.custom_status && <small className="status-chip"><i className={'chat-status-dot ' + presenceTone({online:r.members.find(x => x.user_id !== me)?.online,hide:r.members.find(x => x.user_id !== me)?.hide,presence_mode:r.members.find(x => x.user_id !== me)?.presence_mode})} />{r.members.find(x => x.user_id !== me)?.custom_status}</small>}
+              {r.kind === 'dm' && r.members.find(x => x.user_id !== me)?.custom_status && <small className="status-chip">{presenceTone({online:r.members.find(x => x.user_id !== me)?.online,hide:r.members.find(x => x.user_id !== me)?.hide || r.members.find(x => x.user_id !== me)?.i_blocked || r.members.find(x => x.user_id !== me)?.blocked_me,presence_mode:r.members.find(x => x.user_id !== me)?.presence_mode}) !== 'none' && <i className={'chat-status-dot ' + presenceTone({online:r.members.find(x => x.user_id !== me)?.online,hide:r.members.find(x => x.user_id !== me)?.hide || r.members.find(x => x.user_id !== me)?.i_blocked || r.members.find(x => x.user_id !== me)?.blocked_me,presence_mode:r.members.find(x => x.user_id !== me)?.presence_mode})} />}{r.members.find(x => x.user_id !== me)?.custom_status}</small>}
             </b><small dir="auto">{r.last?.body ?? tr('هنوز پیامی نیست')}</small></span>
             {r.last && <time>{time(r.last.at)}{r.unread > 0 && <em>{r.unread}</em>}</time>}
           </button>
