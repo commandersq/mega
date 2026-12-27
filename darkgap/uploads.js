@@ -4,7 +4,7 @@ import { unlink, stat, readdir } from 'fs/promises';
 import { resolve, extname } from 'path';
 import { MAX_FILE, QUOTA, CHUNK, received, writeChunk } from './storage.js';
 const path = id => resolve('uploads', id);
-const types = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.weba': 'audio/webm' };
+const types = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.m4v': 'video/x-m4v', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.weba': 'audio/webm' };
 const tickets = new Map();
 
 export function setup(app, q, hash) {
