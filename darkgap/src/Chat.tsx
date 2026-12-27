@@ -317,7 +317,7 @@ export default function Chat({ me }: { me: string }) {
             {finding && <input className="pill find" autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={tr('جستجو')} />}
             <button className="icon" aria-label={tr('جستجو')} onClick={() => { setFinding(!finding); setQuery(''); }}><Search size={21} /></button>
           </header>
-          {info && <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id} name={name(room)} status={status} pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio} verified={other?.profiles.verified} banned={other?.profiles.banned} msgs={msgs} close={() => setInfo(false)}>
+          {info && <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id} name={name(room)} status={status} pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio} verified={other?.profiles.verified} banned={other?.profiles.banned} canManagePhotos={!!room && (room.kind === 'group' || room.kind === 'channel') && room.members.some(m => m.user_id === me && m.role === 'owner')} msgs={msgs} close={() => setInfo(false)}>
             {room.kind === 'group' || room.kind === 'channel' ? <Group room={room} me={me} edit={() => setMaker('edit')} profile={setMention} /> : null}
           </UserProfile>}
           {room.pinned && <div className="pinned">
