@@ -111,10 +111,20 @@ const add = async (me, a, file) => {
   await notify(a.chat, me, true);
 };
 
-const makeGif = (input, output) => new Promise((resolve, reject) => {
-  const child = spawn('ffmpeg', ['-hide_banner','-loglevel','error','-y','-i',input,'-vf','fps=12,scale=480:-1:flags=lanczos','-t','10','-an','-loop','0','-f','gif',output], { stdio: 'ignore' });
+const makeGif = (input, output, filename) => new Promise((resolve, reject) => {
+  const image = /\\.(png|jpe?g|webp)$/i.test(filename);
+  const args = ['-hide_banner','-loglevel','error','-y'];
+  if (image) args.push('-f','image2','-loop','1','-framerate','12');
+  args.push('-i',input);
+  if (image) args.push('-t','2');
+  else args.push('-t','10');
+  args.push('-vf','fps=12,scale=480:-1:flags=lanczos','-an','-loop','0','-f','gif',output);
+  const child = spawn('ffmpeg', args, { stdio: ['ignore','ignore','pipe'] });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-6000); });
   child.once('error', reject);
-  child.once('close', code => code === 0 ? resolve() : reject(new Error('GIF conversion failed')));
+  child.once('close', code => code === 0 ? resolve() : reject(new Error(stderr.trim() || `ffmpeg exited with code ${code}`)));
 });
 
 const wipe = async chat => {
@@ -434,7 +444,7 @@ const api = {
       if (Number(f.size) > 50 * 1024 * 1024) throw new Bad('حجم فایل برای تبدیل حداکثر ۵۰ مگابایت است');
       const gifId = randomUUID(), output = `uploads/${gifId}`;
       try {
-        await makeGif(`uploads/${f.id}`, output);
+        await makeGif(`uploads/${f.id}`, output, f.name);
         const info = await stat(output);
         if (!info.size) throw new Error('empty gif');
         await q("insert into files(id,owner,size,name,done,attached) values($1,$2,$3,'gif.gif',true,true)", [gifId, targetBot.id, info.size]);
@@ -444,8 +454,12 @@ const api = {
         await q('delete from bot_state where user_id=$1', [me]);
         await notify(a.chat, targetBot.id, true);
       } catch (e) {
+        console.error('GIF conversion failed:', e?.message || e);
         await unlink(output).catch(() => {});
-        throw new Bad('تبدیل فایل به گیف انجام نشد؛ یک عکس یا ویدیوی دیگر امتحان کن');
+        await q('delete from files where id=$1', [f.id]).catch(() => {});
+        await unlink(`uploads/${f.id}`).catch(() => {});
+        await q("insert into messages(chat_id,sender,body) values($1,$2,$3)", [a.chat, targetBot.id, 'تبدیل فایل به گیف انجام نشد. لطفاً یک عکس یا ویدیوی دیگر امتحان کن.']);
+        await notify(a.chat, targetBot.id, true);
       }
       return;
     }
