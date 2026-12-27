@@ -30,13 +30,13 @@ const Row = ({ icon, color, title, sub, on }: { icon: ReactNode; color: string; 
 export function UserProfile(p: { id: string; name: string; status: string; pic: ReactNode; username?: string; bio?: string | null;
   msgs: { id: string; body: string; file_id: string | null; file_name: string | null }[]; close: () => void; children?: ReactNode;
   groups?: { id: string; name: string }[]; open?: (id: string) => void; message?: () => void;
-  verified?: boolean; banned?: boolean; canManagePhotos?: boolean }) {
+  verified?: boolean; banned?: boolean; canManagePhotos?: boolean; bot?: boolean }) {
   const [tab, setTab] = useState('media');
   const [muted, setMuted] = useState(list('muted').includes(p.id));
   const [menu, setMenu] = useState(false);
   const [isBlocked, setBlocked] = useState(false);
   useEffect(() => { if (p.username) call<boolean>('blocked', { user: p.username }).then(setBlocked, () => {}); }, [p.username]);
-  const official = !!p.username && bots.has(p.username);
+  const official = !!p.bot || (!!p.username && bots.has(p.username));
   const [boss, setBoss] = useState(false);
   useEffect(() => { call<boolean>('isOwner').then(setBoss, () => {}); }, []);
   const [verified, setVerified] = useState(!!p.verified);
