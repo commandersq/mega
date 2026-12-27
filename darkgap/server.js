@@ -454,7 +454,7 @@ const api = {
     if (targetBot?.username === 'gifbot') {
       const [st] = await q('select state from bot_state where user_id=$1', [me]);
       if (st?.state !== 'gifbot:awaiting_media') throw new Bad('اول /start را برای GIF Bot بفرست');
-      if (!/\.(png|jpe?g|webp|mp4|webm|mov)$/i.test(f.name)) throw new Bad('فقط عکس یا ویدیو بفرست');
+      if (!MEDIA_EXT.test(f.name)) throw new Bad('این فرمت پشتیبانی نمی‌شود. فرمت‌های مجاز: JPG، JPEG، PNG، WEBP، BMP، TIFF، GIF، MP4، MOV، M4V، WEBM، MKV، AVI، 3GP، MPEG، MPG، TS، OGV و FLV.');
       if (Number(f.size) > 50 * 1024 * 1024) throw new Bad('حجم فایل برای تبدیل حداکثر ۵۰ مگابایت است');
       const gifId = randomUUID(), output = `uploads/${gifId}`;
       const extension = (f.name.match(/\.[a-z0-9]+$/i)?.[0] || '.bin').toLowerCase();
@@ -462,6 +462,7 @@ const api = {
       try {
         await symlink(`uploads/${f.id}`, source);
         await makeGif(source, output, f.name);
+        if (!(await stat(output)).size) throw new Error('FFmpeg produced an empty GIF');
         const info = await stat(output);
         if (!info.size) throw new Error('empty gif');
         await q("insert into files(id,owner,size,name,done,attached) values($1,$2,$3,'gif.gif',true,true)", [gifId, targetBot.id, info.size]);
@@ -471,7 +472,7 @@ const api = {
         await q('delete from bot_state where user_id=$1', [me]);
         await notify(a.chat, targetBot.id, true);
       } catch (e) {
-        console.error('GIF conversion failed:', e?.message || e);
+        console.error('GIF conversion failed:', { name: f.name, size: f.size, error: e?.message || String(e) });
         await unlink(source).catch(() => {});
         await unlink(output).catch(() => {});
         await q('delete from files where id=$1', [f.id]).catch(() => {});
