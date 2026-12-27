@@ -9,8 +9,8 @@ import Attachment from './File';
 import { ask, copy } from './dialog';
 import { Pencil, Settings, User, MessageCircle, Lock, Bell, BellOff, Database, Folder, Laptop, Camera, ArrowRight, MoreVertical, Search, Share2, Users, Megaphone, UserPlus, Link, Bookmark, Globe } from 'lucide-react';
 
-export type Me = { username: string; display: string | null; bio: string | null; avatar: string | null; hide: boolean; verified: boolean };
-type Props = { page: string; go: (p: string) => void; contacts: { username: string; name: string; status: string; pic: ReactNode; open: () => void }[];
+export type Me = { username: string; display: string | null; bio: string | null; avatar: string | null; hide: boolean; verified: boolean; custom_status: string | null; banner: string | null; birthday: string | null; presence_mode: 'online' | 'offline' | 'dnd' };
+type Props = { page: string; go: (p: string) => void; contacts: { username: string; name: string; status: string; customStatus?: string | null; online?: boolean; pic: ReactNode; open: () => void }[];
   light: boolean; toggle: () => void; size: number; setSize: (n: number) => void; password: () => void; logout: () => void; make: (k: string) => void; start: (u: string) => void; join: (id: string) => void };
 
 const decodeVapidKey = (value: string) => {
@@ -33,10 +33,54 @@ export const shrink = async (file: File) => {
 const Row = ({ icon, color, title, sub, on }: { icon: ReactNode; color: string; title: string; sub: string; on: () => void }) =>
   <button className="row" onClick={on}><i className="tile" style={{ background: color }}>{icon}</i><span><b>{title}</b><small>{sub}</small></span></button>;
 
-export function UserProfile(p: { id: string; name: string; status: string; pic: ReactNode; username?: string; bio?: string | null;
+type PresenceInfo = { online?: boolean; hide?: boolean; seen?: string | null; banned?: boolean; presence_mode?: 'online' | 'offline' | 'dnd' };
+export const presenceLabel = (p: PresenceInfo) => {
+  if (p.banned) return tr('آخرین بازدید خیلی وقت پیش');
+  if (p.hide) return tr('بازدید به تازگی');
+  if (p.presence_mode === 'dnd') return tr('مزاحم نشوید');
+  if (p.presence_mode === 'offline') return tr('آفلاین');
+  if (p.online) return tr('آنلاین');
+  if (!p.seen) return tr('آفلاین');
+  const days = Math.floor(Math.max(0, Date.now() - new Date(p.seen).getTime()) / 86400000);
+  if (days < 7) return tr('بازدید به تازگی');
+  if (days < 14) return tr('آخرین بازدید ۱ هفته پیش');
+  if (days < 30) return tr('چند هفته پیش');
+  if (days < 60) return tr('ماه‌ها پیش');
+  return tr('خیلی وقت پیش');
+};
+export const presenceTone = (p: PresenceInfo) => {
+  if (p.hide) return 'none';
+  if (p.presence_mode === 'dnd') return 'dnd';
+  if (p.presence_mode === 'offline') return 'offline';
+  return p.online ? 'online' : 'offline';
+};
+export const shrinkBanner = async (file: File) => {
+  if (!file.type.startsWith('image/')) throw new Error('فقط تصویر قابل انتخاب است');
+  const img = await createImageBitmap(file), canvas = document.createElement('canvas');
+  canvas.width = 1280; canvas.height = 360;
+  const scale = Math.max(canvas.width / img.width, canvas.height / img.height);
+  const width = img.width * scale, height = img.height * scale;
+  canvas.getContext('2d')!.drawImage(img, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+  return canvas.toDataURL('image/jpeg', 0.76);
+};
+export const profileImage = async (file: File) => {
+  if (file.type === 'image/gif') {
+    if (file.size > 100 * 1024) throw new Error('حجم GIF پروفایل باید کمتر از ۱۰۰ کیلوبایت باشد');
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('عکس خوانده نشد'));
+      reader.onerror = () => reject(new Error('عکس خوانده نشد'));
+      reader.readAsDataURL(file);
+    });
+  }
+  return shrink(file);
+};
+
+export function UserProfile(p: { id: string; targetUserId?: string; botUserId?: string; name: string; status: string; pic: ReactNode; username?: string; bio?: string | null;
   msgs: { id: string; body: string; file_id: string | null; file_name: string | null }[]; close: () => void; children?: ReactNode;
   groups?: { id: string; name: string }[]; open?: (id: string) => void; message?: () => void;
-  verified?: boolean; banned?: boolean; canManagePhotos?: boolean; bot?: boolean }) {
+  verified?: boolean; banned?: boolean; canManagePhotos?: boolean; bot?: boolean; online?: boolean; hide?: boolean;
+  presenceMode?: 'online' | 'offline' | 'dnd'; customStatus?: string | null; banner?: string | null }) {
   const [tab, setTab] = useState('media');
   const [muted, setMuted] = useState(list('muted').includes(p.id));
   const [menu, setMenu] = useState(false);
@@ -52,8 +96,12 @@ export function UserProfile(p: { id: string; name: string; status: string; pic: 
     setVerified(result.verified); setBanned(result.banned); setMenu(false); setBotError('');
   }, e => setBotError(e.message));
   const [botError, setBotError] = useState('');
-  const botEdit = (data: object) => call('botEdit', { target: p.username, ...data }).then(() => { setMenu(false); setBotError(''); }, e => setBotError(e.message));
+  const botEdit = (data: object) => call('botEdit', { target: p.username, targetId: p.botUserId || p.targetUserId, ...data }).then(() => { setMenu(false); setBotError(''); }, e => setBotError(e.message));
   const botAsk = (field: string, label: string) => ask(tr(label), '').then(v => v !== null && v.trim() && botEdit({ [field]: v }));
+  const userAsk = (field: string, label: string) => ask(tr(label), field === 'username' ? (p.username || '') : '').then(v => {
+    if (v === null || !p.targetUserId) return;
+    return call('adminProfileEdit', { targetId:p.targetUserId, [field]:v }).then(() => { setMenu(false); setBotError(''); }, e => setBotError(e.message));
+  });
   const toggleBlock = () => call('block', { user: p.username, on: !isBlocked }).then(() => { setBlocked(!isBlocked); setMenu(false); }, () => {});
   const [view, setView] = useState(false);
   const media = /\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i, voice = /\.(weba|ogg|mp3|m4a|wav)$/i;
@@ -69,11 +117,14 @@ export function UserProfile(p: { id: string; name: string; status: string; pic: 
         <button className="row" onClick={() => adminAction(verified ? 'unverify' : 'verify')}>{verified ? tr('گرفتن تیک آبی') : tr('دادن تیک آبی')}</button>
         <button className="row danger" onClick={() => adminAction(banned ? 'unban' : 'ban')}>{banned ? tr('آنبن این اکانت') : tr('بن این اکانت')}</button>
         <button className="row danger" onClick={toggleBlock}>{isBlocked ? tr('رفع مسدودی') : tr('مسدود کردن')}</button>
+        <button className="row" onClick={() => userAsk('display','تنظیم نام')}>{tr('تنظیم نام')}</button>
+        <button className="row" onClick={() => userAsk('username','تنظیم آیدی')}>{tr('تنظیم آیدی')}</button>
+        <button className="row" onClick={() => userAsk('bio','تنظیم بیو')}>{tr('تنظیم بیو')}</button>
       </div>}
       {menu && official && boss && <div className="card pop">
         <button className="row" onClick={() => botAsk('name', 'تنظیم نام')}>{tr('تنظیم نام')}</button>
         <button className="row" onClick={() => botAsk('bio', 'تنظیم بیو')}>{tr('تنظیم بیو')}</button>
-        <label className="row">{tr('تنظیم پروفایل')}<input type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) shrink(f).then(avatar => botEdit({ avatar }), () => setBotError('عکس خوانده نشد')); }} /></label>
+        <label className="row">{tr('تنظیم پروفایل')}<input type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) profileImage(f).then(avatar => botEdit({ avatar }), error => setBotError((error as Error).message)); }} /></label>
         <button className="row" onClick={() => botAsk('username', 'تنظیم آیدی')}>{tr('تنظیم آیدی')}</button>
         <button className="row danger" onClick={() => botEdit({ avatar: null })}>{tr('حذف عکس پروفایل')}</button>
       </div>}
@@ -81,7 +132,19 @@ export function UserProfile(p: { id: string; name: string; status: string; pic: 
         ? <button className="row danger" onClick={toggleBlock}>{isBlocked ? tr('رفع مسدودی') : tr('مسدود کردن')}</button>
         : <button className="row" onClick={share}><Share2 size={18} />{tr('اشتراک نام')}</button>}</div>}
       {view && <Photos owner={p.username ?? p.id} mine={!!p.canManagePhotos || (!!p.bot && boss)} close={() => setView(false)} />}
-      <div className="hero big"><div onClick={() => setView(true)}>{p.pic}</div><h2>{p.name}<Badge user={p.username} verified={verified} /></h2><small>{p.status}</small></div>
+      <div className="profile-banner" style={p.banner ? { backgroundImage: 'url(' + p.banner + ')' } : undefined} />
+      <div className="profile-identity">
+        <div className="profile-avatar">
+          <div onClick={() => setView(true)}>{p.pic}</div>
+          {presenceTone({online:p.online,hide:p.hide,banned:p.banned,presence_mode:p.presenceMode}) !== 'none'
+            && <i className={'presence-dot ' + presenceTone({online:p.online,hide:p.hide,banned:p.banned,presence_mode:p.presenceMode})} />}
+        </div>
+        <div className="profile-names">
+          <h2>{p.name}<Badge user={p.username} verified={verified} /></h2>
+          {p.customStatus && <span className="status-chip">{p.customStatus}</span>}
+          <small>{p.status}</small>
+        </div>
+      </div>
       <div className="trio">
         <button onClick={p.message ?? p.close}><MessageCircle />{tr('پیام')}</button>
         <button onClick={() => { flip('muted', p.id); setMuted(!muted); }}>{muted ? <BellOff /> : <Bell />}{muted ? tr('با صدا') : tr('بی‌صدا')}</button>
@@ -107,6 +170,17 @@ export default function Pages(p: Props) {
   const [files, setFiles] = useState({ used: 0, quota: 5 * 1024 ** 3, n: 0 });
   const [, refresh] = useState(0);
   const [publics, setPublics] = useState<{ id: string; title: string }[]>([]);
+  const [birthdayInput, setBirthdayInput] = useState('');
+  useEffect(() => {
+    if (sub === 'privacy') {
+      if (!me?.birthday) setBirthdayInput('');
+      else {
+        const d = new Date(me.birthday);
+        setBirthdayInput(String(d.getUTCMonth()+1).padStart(2,'0') + '/' + String(d.getUTCDate()).padStart(2,'0') + '/' + String(d.getUTCFullYear()).slice(-2));
+      }
+    }
+  }, [sub, me?.birthday]);
+
   useEffect(() => { if (p.page === 'contacts') call('publics').then(setPublics, () => {}); }, [p.page]);
   const fail = (e: Error) => setError(e.message);
   const load = () => call<Me>('me').then(setMe, fail);
@@ -159,13 +233,15 @@ export default function Pages(p: Props) {
       </div>
       {publics.length > 0 && <div className="card">{publics.map(c => <Row key={c.id} icon={<Megaphone />} color="#555" title={c.title} sub={tr('کانال عمومی')} on={() => p.join(c.id)} />)}</div>}
       <div className="card">{p.contacts.length === 0 && <p className="note">{tr('با ساختن گفتگوی خصوصی، مخاطب اینجا دیده می‌شود.')}</p>}
-        {p.contacts.map(c => <button className="row" key={c.username} onClick={c.open}>{c.pic}<span><b>{c.name}</b><small>{c.status}</small></span></button>)}</div>
+        {p.contacts.map(c => <button className="row" key={c.username} onClick={c.open}>{c.pic}<span><b>{c.name}</b>{c.customStatus && <small className="status-chip">{c.customStatus}</small>}<small>{c.status}</small></span></button>)}</div>
     </div>
   );
   if (!me) return <div className="page"><p className="note">{tr(error) || tr('در حال بارگذاری…')}</p></div>;
 
-  const photo = (f?: File) => f && shrink(f).then(avatar => save({ avatar }), () => setError(tr('عکس خوانده نشد')));
-  const picker = <input type="file" accept="image/*" hidden onChange={e => photo(e.target.files?.[0])} />;
+  const photo = (f?: File) => f && profileImage(f).then(avatar => save({ avatar }), error => setError((error as Error).message));
+  const setBanner = (f?: File) => f && shrinkBanner(f).then(banner => save({ banner }), error => setError((error as Error).message));
+  const picker = <input type="file" accept="image/*" hidden onChange={e => { photo(e.target.files?.[0]); e.target.value = ''; }} />;
+  const bannerPicker = <input type="file" accept="image/*" hidden onChange={e => { setBanner(e.target.files?.[0]); e.target.value = ''; }} />;
   const rows: [string, ReactNode, string, string, string][] = [
     ['account', <User />, '#2f7dd1', tr('حساب'), tr('نام کاربری، نام و بیو')],
     ['chat', <MessageCircle />, '#d98a1c', tr('تنظیمات گفتگو'), tr('تم و اندازه متن')],
@@ -180,14 +256,25 @@ export default function Pages(p: Props) {
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    save({ display: String(f.get('display')), bio: String(f.get('bio')) }).then(() => setSub(''));
+    save({ display: String(f.get('display')), bio: String(f.get('bio')), custom_status: String(f.get('custom_status')).slice(0,50) }).then(() => setSub(''));
+  }
+  function submitStatus(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    save({ custom_status: String(f.get('status') || '').trim().slice(0,50) });
   }
   const sw = (title: string, on: boolean, act: () => void) => <button className="row" onClick={act}><span><b>{title}</b></span><u className={on ? 'sw on' : 'sw'} /></button>;
   const form = <form className="card new" onSubmit={submit}>
     <input name="display" defaultValue={me.display ?? ''} placeholder={tr('نام نمایشی')} maxLength={40} />
     <input name="bio" defaultValue={me.bio ?? ''} placeholder={tr('بیو')} maxLength={140} />
+    <input name="custom_status" defaultValue={me.custom_status ?? ''} placeholder={tr('وضعیت')} maxLength={50} />
+    <small className="note">{tr('وضعیت حداکثر ۵۰ نویسه است')}</small>
     <button className="primary">{tr('ذخیره')}</button></form>;
-  const info = <div className="card info-card"><b dir="auto">{me.bio || tr('هنوز بیو ندارید')}</b><small>{tr('بیو')}</small><b dir="auto">@{me.username}</b><small>{tr('نام کاربری')}</small></div>;
+  const info = <div className="card info-card">
+    <b dir="auto">@{me.username}</b><small>{tr('نام کاربری')}</small>
+    {me.bio && <><b dir="auto">{me.bio}</b><small>{tr('بیو')}</small></>}
+    {me.custom_status && <><b className="status-chip">{me.custom_status}</b><small>{tr('وضعیت')}</small></>}
+  </div>;
 
   if (sub) return (
     <div className="page" key={sub}>
@@ -197,7 +284,34 @@ export default function Pages(p: Props) {
       {sub === 'account' || sub === 'edit' ? <>{form}{info}</> : <div className="card">
         {sub === 'language' && [['en', 'English'], ['fa', 'فارسی']].map(([k, label]) => <div key={k}>{sw(label, lang === k, () => { localStorage.setItem('lang', k); location.reload(); })}</div>)}
         {sub === 'chat' && <>{sw(tr('حالت شب'), !p.light, p.toggle)}<label className="row">{tr('اندازه متن')} <input type="range" min="13" max="19" value={p.size} onChange={e => p.setSize(+e.target.value)} /></label></>}
-        {sub === 'privacy' && <>{sw(tr('نمایش آخرین بازدید و آنلاین'), !me.hide, () => save({ hide: !me.hide }))}<button className="row" onClick={p.password}>{tr('تغییر رمز عبور')}</button></>}
+        {sub === 'privacy' && <>
+          {sw(tr('نمایش آخرین بازدید و آنلاین'), !me.hide, () => save({ hide: !me.hide }))}
+          <div className="birthday-setting">
+            <label htmlFor="birthday">{tr('ماه تولد')} (MM/DD/YY)</label>
+            <div className="birthday-row">
+              <input id="birthday" value={birthdayInput} onChange={e => setBirthdayInput(e.target.value.slice(0,8))} placeholder="MM/DD/YY" inputMode="numeric" maxLength={8} />
+              <button className="primary" onClick={() => {
+                const match = birthdayInput.trim().match(/^(\d{2})\/(\d{2})\/(\d{2})$/);
+                if (!match) { setError(tr('تاریخ را به شکل MM/DD/YY وارد کن')); return; }
+                const month = Number(match[1]), day = Number(match[2]), shortYear = Number(match[3]);
+                const year = shortYear <= 29 ? 2000 + shortYear : 1900 + shortYear;
+                const d = new Date(Date.UTC(year, month - 1, day));
+                if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day || d > new Date()) { setError(tr('تاریخ تولد نامعتبر است')); return; }
+                const iso = year + '-' + String(month).padStart(2,'0') + '-' + String(day).padStart(2,'0');
+                save({ birthday: iso }).then(() => setError(''));
+              }}>{tr('ذخیره')}</button>
+            </div>
+            <small>{tr('تاریخ تولد فقط برای خودت ذخیره می‌شود')}</small>
+          </div>
+          <div className="presence-options">
+            <b>{tr('وضعیت حضور')}</b>
+            {([['online','آنلاین','online'],['offline','آفلاین','offline'],['dnd','مزاحم نشوید','dnd']] as const).map(([mode,label,tone]) =>
+              <button key={mode} className={me.presence_mode === mode ? 'row selected' : 'row'} onClick={() => save({ presence_mode:mode })}>
+                <span className={'presence-dot ' + tone} /><b>{label}</b>{me.presence_mode === mode && <span className="presence-selected">✓</span>}
+              </button>)}
+          </div>
+          <button className="row" onClick={p.password}>{tr('تغییر رمز عبور')}</button>
+        </>}
         {sub === 'notify' && <>
           {sw(tr('صدای پیام تازه'), !pref('sound'), () => toggle('sound'))}
           {sw(tr('اعلان فوری حتی با بسته‌بودن برنامه'), pref('browserNotify') === 'on', () => { void togglePush(); })}
@@ -218,10 +332,25 @@ export default function Pages(p: Props) {
         <button className="round" aria-label={settings ? tr('جستجو') : tr('خروج')} onClick={() => settings ? setFind(find === null ? '' : null) : ask(tr('خارج می‌شوید؟')).then(r => r !== null && p.logout())}>{settings ? <Search /> : <MoreVertical />}</button>
       </div>
       {find !== null && settings && <input className="search" autoFocus placeholder={tr('جستجو در تنظیمات')} value={find} onChange={e => setFind(e.target.value)} />}
-      <div className="hero big">
-        {settings ? <label className="photo">{me.avatar ? <img src={me.avatar} alt={tr('عکس پروفایل')} /> : <i>{me.username[0].toUpperCase()}</i>}{settings && <em><Camera size={18} /></em>}{picker}</label> : <div className="photo" onClick={() => setView(true)}>{me.avatar ? <img src={me.avatar} alt="" /> : <i>{me.username[0].toUpperCase()}</i>}</div>}
+      <div className="profile-banner" style={me.banner ? { backgroundImage: 'url(' + me.banner + ')' } : undefined}>
+        <label className="banner-control"><Camera size={16} />{tr('تنظیم بنر')}{bannerPicker}</label>
+      </div>
+      <div className="profile-identity own">
+        <div className="profile-avatar own-avatar">
+          {settings
+            ? <label className="photo">{me.avatar ? <img src={me.avatar} alt={tr('عکس پروفایل')} /> : <i>{me.username[0].toUpperCase()}</i>}<em><Camera size={18} /></em>{picker}</label>
+            : <div className="photo" onClick={() => setView(true)}>{me.avatar ? <img src={me.avatar} alt="" /> : <i>{me.username[0].toUpperCase()}</i>}</div>}
+          <i className={'presence-dot ' + presenceTone({online:me.presence_mode !== 'offline',presence_mode:me.presence_mode})} />
+        </div>
         {view && <Photos owner={me.username} mine close={() => { setView(false); load(); }} />}
-        <h2>{me.display || me.username}<Badge user={me.username} verified={me.verified} /></h2><small>{settings ? <bdi>@{me.username}</bdi> : tr('آنلاین')}</small>
+        <div className="profile-names"><h2>{me.display || me.username}<Badge user={me.username} verified={me.verified} /></h2>
+          {me.custom_status && <span className="status-chip">{me.custom_status}</span>}
+          {!settings && <form className="profile-status-edit" onSubmit={submitStatus}>
+            <input name="status" defaultValue={me.custom_status ?? ''} maxLength={50} placeholder={tr('وضعیت')} />
+            <button type="submit">{tr('ذخیره')}</button>
+          </form>}
+          <small>{me.presence_mode === 'dnd' ? tr('مزاحم نشوید') : me.presence_mode === 'offline' ? tr('آفلاین') : tr('آنلاین')}</small>
+        </div>
       </div>
       {error && <p role="alert">{tr(error)}</p>}
       {settings ? <>

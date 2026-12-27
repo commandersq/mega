@@ -2,9 +2,9 @@ import { Badge } from './Badge';
 import { useEffect, useState } from 'react';
 import { call } from './api';
 import { tr } from './i18n';
-import { UserProfile } from './Pages';
+import { UserProfile, presenceLabel } from './Pages';
 
-type Result = { type: 'user' | 'chat'; id?: string; username?: string; title: string; about: string | null; avatar: string | null; count?: number; member?: boolean; verified?: boolean; banned?: boolean } | null;
+type Result = { type: 'user' | 'chat'; id?: string; username?: string; title: string; about: string | null; avatar: string | null; count?: number; member?: boolean; verified?: boolean; banned?: boolean; bot?: boolean; dm?: string | null; messages?: Msg[]; custom_status?: string | null; presence_mode?: 'online' | 'offline' | 'dnd'; banner?: string | null; online?: boolean; seen?: string | null; hide?: boolean; i_blocked?: boolean; blocked_me?: boolean } | null;
 type Msg = { id: string; body: string; file_id: string | null; file_name: string | null };
 export default function Found(p: { name: string; close: () => void; message: (u: string) => void; enter: (id: string, member: boolean) => void;
   find: (u: string) => { dm?: string; status: string; groups: { id: string; name: string }[] } }) {
@@ -12,17 +12,20 @@ export default function Found(p: { name: string; close: () => void; message: (u:
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [error, setError] = useState('');
   useEffect(() => {
-    setR(undefined); setMsgs([]);
+    let live = true;
+    setR(undefined); setMsgs([]); setError('');
     call<Result>('resolve', { id: p.name }).then(x => {
+      if (!live) return;
       setR(x);
-      const dm = x?.type === 'user' && p.find(x.username!).dm;
-      if (dm) call<Msg[]>('msgs', { chat: dm }).then(setMsgs, () => {});
-    }, e => setError(e.message));
+      if (x?.type === 'user') setMsgs(x.messages || []);
+    }, e => { if (live) setError(e.message); });
+    return () => { live = false; };
   }, [p.name]);
   const pic = (x: NonNullable<Result>) => x.avatar ? <img className="av" src={x.avatar} alt="" /> : <i className="av letter">{x.title[0].toUpperCase()}</i>;
   if (r?.type === 'user') {
     const u = p.find(r.username!);
-    return <div className="maker"><UserProfile id={u.dm ?? r.username!} name={r.title} status={r.banned ? tr('آخرین بازدید مدت‌ها پیش') : u.status} pic={pic(r)} username={r.username} bio={r.about} verified={r.verified} banned={r.banned} msgs={msgs} groups={u.groups}
+    const status = presenceLabel({ banned:r.banned || r.i_blocked || r.blocked_me, hide:r.hide, online:r.online, seen:r.seen, presence_mode:r.presence_mode });
+    return <div className="maker"><UserProfile id={u.dm ?? r.dm ?? r.id ?? r.username!} targetUserId={r.id} botUserId={r.bot ? r.id : undefined} name={r.title} status={status} online={!!r.online} hide={r.hide || r.i_blocked || r.blocked_me} presenceMode={r.presence_mode} customStatus={r.custom_status} banner={r.banner} bot={r.bot} pic={pic(r)} username={r.username} bio={r.about} verified={r.verified} banned={r.banned} msgs={msgs} groups={u.groups}
       open={id => { p.close(); p.enter(id, true); }} message={() => { p.close(); p.message(r.username!); }} close={p.close} /></div>;
   }
   return (

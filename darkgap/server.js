@@ -150,17 +150,26 @@ const notify = async (chat, sender = null, isMessage = false, preview = '') => {
   };
   for (const member of members) {
     io.to(member.user_id).emit('changed');
-    if (isMessage && member.user_id !== sender) await pushToUser(member.user_id, payload);
+    if (isMessage && member.user_id !== sender) {
+      // External Push providers must never delay the message acknowledgement.
+      void pushToUser(member.user_id, payload).catch(error =>
+        console.error('Web Push delivery failed:', error?.message || error));
+    }
   }
 };
 const join = (c, u, r = 'member') => q('insert into members(chat_id,user_id,role) values($1,$2,$3) on conflict(chat_id,user_id) do nothing', [c, u, r]);
-const add = async (me, a, file) => {
+const add = async (me, a, file, clientNonce = null) => {
   await canPost(a.chat, me);
   if (a.reply && !(await q('select 1 from messages where id=$1 and chat_id=$2', [a.reply, a.chat])).length) throw new Bad('پیام پیدا نشد');
-  await q('insert into messages(chat_id,sender,body,reply_to,file_id,file_name,album,size,duration) values($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-    [a.chat, me, a.body, a.reply || null, file, file ? a.name : null, a.album || null, a.size ?? null, a.duration ?? null]);
+  const [inserted] = await q(`insert into messages(chat_id,sender,body,reply_to,file_id,file_name,album,size,duration,client_nonce)
+    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+    on conflict(sender,client_nonce) where client_nonce is not null do nothing
+    returning id`,
+    [a.chat, me, a.body, a.reply || null, file, file ? a.name : null, a.album || null, a.size ?? null, a.duration ?? null, clientNonce]);
+  if (!inserted) return false;
   await q('update members set closed=false where chat_id=$1', [a.chat]);
   await notify(a.chat, me, true, a.body);
+  return true;
 };
 
 const IMAGE_EXT = /\.(png|jpe?g|jfif|webp|bmp|tiff?|tif|avif|heic|heif|gif|ico|ppm|pgm|pbm|pnm)$/i;
@@ -215,17 +224,50 @@ const api = {
     if ((await role(chat, me)).role === 'member') throw new Bad('مجاز نیست');
     return q('select l.id,l.action,l.at,a.username actor,t.username target from audit l join users a on a.id=l.actor left join users t on t.id=l.target where chat_id=$1 order by l.at desc limit 50', [chat]);
   },
-  rooms: async me => (await q(`select c.id,c.kind,c.title,c.about,c.avatar,c.locked,(select archived from members where chat_id=c.id and user_id=$1) archived,(select closed from members where chat_id=c.id and user_id=$1) closed,c.pinned,(select body from messages where id=c.pinned) pinned_body,c.public,c.link,(select json_agg(json_build_object('user_id',u.id,'role',m.role,'muted',m.muted,'bot',u.bot,'monthly',case when u.bot then (select count(distinct x.user_id) from members x join members b on b.chat_id=x.chat_id and b.user_id=u.id join chats d on d.id=x.chat_id and d.kind='dm' where x.user_id<>u.id and exists(select 1 from sessions z where z.user_id=x.user_id and z.active>now()-interval '30 days')) end,'denied',m.denied,'read_at',m.read_at,'seen',u.seen,'hide',u.hide,'profiles',json_build_object('username',u.username,'display',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then 'اکانت بن‌شده' else u.display end,'bio',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.bio end,'avatar',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.avatar end,'verified',u.verified,'banned',exists(select 1 from user_bans ub where ub.user_id=u.id))))
+  rooms: async me => (await q(`select c.id,c.kind,c.title,c.about,c.avatar,c.locked,(select archived from members where chat_id=c.id and user_id=$1) archived,(select closed from members where chat_id=c.id and user_id=$1) closed,c.pinned,(select body from messages where id=c.pinned) pinned_body,c.public,c.link,(select json_agg(json_build_object('user_id',u.id,'role',m.role,'muted',m.muted,'bot',u.bot,'monthly',case when u.bot then (select count(distinct x.user_id) from members x join members b on b.chat_id=x.chat_id and b.user_id=u.id join chats d on d.id=x.chat_id and d.kind='dm' where x.user_id<>u.id and exists(select 1 from sessions z where z.user_id=x.user_id and z.active>now()-interval '30 days')) end,'denied',m.denied,'read_at',m.read_at,'seen',u.seen,'hide',u.hide,'presence_mode',u.presence_mode,'custom_status',u.custom_status,'banner',u.banner,'i_blocked',exists(select 1 from blocks bl where bl.user_id=$1 and bl.blocked=u.id),'blocked_me',exists(select 1 from blocks bl where bl.user_id=u.id and bl.blocked=$1),'profiles',json_build_object('username',u.username,'display',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then 'اکانت بن‌شده' else u.display end,'bio',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.bio end,'avatar',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.avatar end,'verified',u.verified,'hide',u.hide,'custom_status',u.custom_status,'presence_mode',u.presence_mode,'banned',exists(select 1 from user_bans ub where ub.user_id=u.id))))
     from members m join users u on u.id=m.user_id where m.chat_id=c.id) members,
     (select json_build_object('body',body,'at',created_at) from messages where chat_id=c.id and created_at>(select gone from members where chat_id=messages.chat_id and user_id=$1) and not exists(select 1 from hidden h where h.message_id=messages.id and h.user_id=$1) order by created_at desc limit 1) last,
     (select count(*)::int from messages x join members me on me.chat_id=x.chat_id and me.user_id=$1 where x.chat_id=c.id and x.sender<>$1 and x.created_at>me.read_at) unread
     from chats c where exists(select 1 from members where chat_id=c.id and user_id=$1)
-    order by coalesce((select max(created_at) from messages where chat_id=c.id),c.created_at) desc`, [me])).map(r => ({ ...r, count: r.members.length, members: r.members.filter(m => r.kind !== 'channel' || m.role !== 'member' || m.user_id === me || r.members.some(x => x.user_id === me && x.role !== 'member')).map(m => ({ ...m, seen: m.hide ? null : m.seen, online: !m.hide && io.sockets.adapter.rooms.has(m.user_id) })) })),
-  me: async me => (await q('select username,display,bio,avatar,hide,verified from users where id=$1', [me]))[0],
-  async profile(me, { display, bio, avatar, hide }) {
-    if (avatar && (typeof avatar !== 'string' || avatar.length > 150000 || !avatar.startsWith('data:image/jpeg;base64,'))) throw new Bad('عکس نامعتبر است');
-    await q('update users set display=$1,bio=$2,avatar=$3,hide=$4 where id=$5', [String(display || '').trim().slice(0, 40) || null, String(bio || '').trim().slice(0, 140) || null, avatar || null, !!hide, me]);
-    await q('insert into photos(owner,data) select $1::uuid,$2::text where $2::text is not null and not exists(select 1 from photos where owner=$1::uuid and data=$2::text)', [me, avatar || null]);
+    order by coalesce((select max(created_at) from messages where chat_id=c.id),c.created_at) desc`, [me])).map(r => ({ ...r, count: r.members.length, members: r.members.filter(m => r.kind !== 'channel' || m.role !== 'member' || m.user_id === me || r.members.some(x => x.user_id === me && x.role !== 'member')).map(m => ({ ...m, seen: m.hide ? null : m.seen, online: !m.hide && m.presence_mode !== 'offline' && io.sockets.adapter.rooms.has(m.user_id) })) })),
+  me: async me => (await q('select username,display,bio,avatar,hide,verified,custom_status,banner,birthday,presence_mode from users where id=$1', [me]))[0],
+  async profile(me, data) {
+    const updates = [], values = [];
+    const set = (column, value) => { values.push(value); updates.push(column + '=$' + values.length); };
+    if (data.display !== undefined) set('display', String(data.display || '').trim().slice(0,40) || null);
+    if (data.bio !== undefined) set('bio', String(data.bio || '').trim().slice(0,140) || null);
+    if (data.avatar !== undefined) {
+      const avatar = data.avatar;
+      if (avatar !== null && (typeof avatar !== 'string' || avatar.length > 150000 || !/^data:image\/(jpeg|gif|webp|png);base64,/.test(avatar))) throw new Bad('عکس نامعتبر است');
+      set('avatar', avatar);
+      if (avatar) await q('insert into photos(owner,data) select $1::uuid,$2::text where not exists(select 1 from photos where owner=$1::uuid and data=$2::text)', [me,avatar]);
+      else await q('delete from photos where owner=$1', [me]);
+    }
+    if (data.hide !== undefined) set('hide', !!data.hide);
+    if (data.custom_status !== undefined) set('custom_status', String(data.custom_status || '').trim().slice(0,50) || null);
+    if (data.banner !== undefined) {
+      const banner = data.banner;
+      if (banner !== null && (typeof banner !== 'string' || banner.length > 500000 || !banner.startsWith('data:image/jpeg;base64,'))) throw new Bad('بنر نامعتبر است');
+      set('banner', banner);
+    }
+    if (data.birthday !== undefined) {
+      const birthday = data.birthday ? String(data.birthday) : null;
+      if (birthday && !/^\d{4}-\d{2}-\d{2}$/.test(birthday)) throw new Bad('تاریخ تولد نامعتبر است');
+      if (birthday) {
+        const d = new Date(birthday + 'T00:00:00Z');
+        if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0,10) !== birthday || d > new Date()) throw new Bad('تاریخ تولد نامعتبر است');
+      }
+      set('birthday', birthday);
+    }
+    if (data.presence_mode !== undefined) {
+      const mode = String(data.presence_mode);
+      if (!['online','offline','dnd'].includes(mode)) throw new Bad('وضعیت نامعتبر است');
+      set('presence_mode', mode);
+    }
+    if (updates.length) {
+      values.push(me);
+      await q('update users set ' + updates.join(',') + ' where id=$' + values.length, values);
+    }
     await presence(me);
   },
   devices: async me => (await q('select count(*)::int n from sessions where user_id=$1 and expires>now()', [me]))[0].n,
@@ -268,11 +310,31 @@ const api = {
     await notify(m.chat_id);
   },
   async resolve(me, { id }) {
-    const name = String(id).replace(/^@/, '').toLowerCase();
-    const [u] = await q("select username,case when exists(select 1 from user_bans b where b.user_id=users.id) then 'اکانت بن‌شده' else coalesce(display,username) end title,case when exists(select 1 from user_bans b where b.user_id=users.id) then null else bio end about,case when exists(select 1 from user_bans b where b.user_id=users.id) then null else avatar end avatar,verified,exists(select 1 from user_bans b where b.user_id=users.id) banned from users where username=$1", [name]);
-    if (u) return { type: 'user', ...u };
-    const [c] = await q('select id,kind,title,about,avatar,(select count(*)::int from members where chat_id=chats.id) count,exists(select 1 from members where chat_id=chats.id and user_id=$2) as member from chats where (public and link=$1) or (kind in (\'group\',\'channel\') and id::text=$1)', [name, me]);
-    return c ? { type: 'chat', ...c } : null;
+    const name = String(id || '').replace(/^@/, '').trim().toLowerCase();
+    const [u] = await q(`select id,username,bot,
+        case when exists(select 1 from user_bans b where b.user_id=users.id) then 'اکانت بن‌شده' else coalesce(display,username) end title,
+        case when exists(select 1 from user_bans b where b.user_id=users.id) then null else bio end about,
+        case when exists(select 1 from user_bans b where b.user_id=users.id) then null else avatar end avatar,
+        verified,hide,seen,presence_mode,custom_status,banner,
+        exists(select 1 from user_bans b where b.user_id=users.id) banned,
+        exists(select 1 from blocks bl where bl.user_id=$2 and bl.blocked=users.id) as i_blocked,
+        exists(select 1 from blocks bl where bl.user_id=users.id and bl.blocked=$2) as blocked_me
+      from users where username=$1`, [name,me]);
+    if (u) {
+      const pair = [me, u.id].sort().join(',');
+      const [dm] = await q("select id from chats where kind='dm' and pair=$1", [pair]);
+      const messages = dm ? await q(`select id,body,file_id,file_name from messages
+        where chat_id=$1 and created_at>(select gone from members where chat_id=$1 and user_id=$2)
+          and not exists(select 1 from hidden where user_id=$2 and message_id=messages.id)
+        order by created_at desc limit 200`, [dm.id,me]) : [];
+      const online = !u.hide && u.presence_mode !== 'offline' && io.sockets.adapter.rooms.has(u.id);
+      return { type:'user', ...u, dm:dm?.id || null, messages:messages.reverse(), online, seen:u.hide ? null : u.seen };
+    }
+    const [chat] = await q(`select id,kind,title,about,avatar,
+        (select count(*)::int from members where chat_id=chats.id) count,
+        exists(select 1 from members where chat_id=chats.id and user_id=$2) as member
+      from chats where (public and link=$1) or (kind in ('group','channel') and id::text=$1)`, [name,me]);
+    return chat ? { type: 'chat', ...chat } : null;
   },
   async myGifs(me) {
     return q('select file_id,file_name from saved_gifs where owner=$1 order by created_at desc', [me]);
@@ -482,8 +544,12 @@ const api = {
     await join(code, me); await notify(code); return code;
   },
   async send(me, a) {
-    await add(me, { chat: a.chat, body: a.body, reply: a.reply }, null);
-    for (const c of await onText(q, me, a.chat, a.body, a.reply)) await notify(c);
+    const body = String(a.body || '').trim();
+    if (!body || body.length > 4000) throw new Bad('متن پیام باید بین ۱ تا ۴۰۰۰ نویسه باشد');
+    const inserted = await add(me, { chat:a.chat, body, reply:a.reply }, null, a.clientNonce || null);
+    if (!inserted) return { duplicate:true };
+    for (const c of await onText(q, me, a.chat, body, a.reply)) await notify(c);
+    return { sent:true };
   },
   async botAction(me, { id, action }) {
     for (const c of await onButton(q, me, id, String(action))) await notify(c);
@@ -507,10 +573,12 @@ const api = {
     io.emit('changed');
     return { verified: (await q('select verified from users where id=$1', [target.id]))[0].verified, banned: (await q('select 1 from user_bans where user_id=$1', [target.id])).length > 0 };
   },
-  async botEdit(me, { target = BOT, name, bio, avatar, username }) {
+  async botEdit(me, { target = BOT, targetId, name, bio, avatar, username }) {
     if (!(await api.isOwner(me))) throw new Bad('مجاز نیست');
     const botName = String(target || BOT).replace(/^@/, '').toLowerCase();
-    const [bot] = await q('select id,username from users where username=$1 and bot', [botName]);
+    const [bot] = targetId
+      ? await q('select id,username from users where id=$1 and bot', [targetId])
+      : await q('select id,username from users where username=$1 and bot', [botName]);
     if (!bot) throw new Bad('حساب ربات پیدا نشد');
     if (name !== undefined) await q('update users set display=$2 where id=$1', [bot.id, String(name).trim().slice(0, 40) || 'DarkKnight Studio']);
     if (bio !== undefined) await q('update users set bio=$2 where id=$1', [bot.id, String(bio).trim().slice(0, 140)]);
@@ -520,16 +588,46 @@ const api = {
       await q('update users set username=$2 where id=$1', [bot.id, u]);
     }
     if (avatar !== undefined) {
-      if (avatar !== null && (typeof avatar !== 'string' || avatar.length > 150000 || !avatar.startsWith('data:image/jpeg;base64,'))) throw new Bad('عکس نامعتبر است');
+      if (avatar !== null && (typeof avatar !== 'string' || avatar.length > 150000 || !/^data:image\/(jpeg|gif|webp|png);base64,/.test(avatar))) throw new Bad('عکس نامعتبر است');
       await q('update users set avatar=$2 where id=$1', [bot.id, avatar]);
-      if (avatar) await q('insert into photos(owner,data) values($1,$2)', [bot.id, avatar]);
+      if (avatar === null) await q('delete from photos where owner=$1', [bot.id]);
+      else await q('insert into photos(owner,data) select $1,$2 where not exists(select 1 from photos where owner=$1 and data=$2)', [bot.id, avatar]);
     }
     await presence(bot.id);
+  },
+  async adminProfileEdit(me, { targetId, name, bio, username }) {
+    if (!(await api.isOwner(me))) throw new Bad('مجاز نیست');
+    const [target] = await q('select id,username,bot from users where id=$1', [targetId]);
+    if (!target || target.bot || target.id === me || target.username === 'commander04') throw new Bad('این حساب قابل ویرایش نیست');
+    if (name !== undefined) await q('update users set display=$2 where id=$1', [target.id,String(name).trim().slice(0,40) || null]);
+    if (bio !== undefined) await q('update users set bio=$2 where id=$1', [target.id,String(bio).trim().slice(0,140) || null]);
+    if (username !== undefined) {
+      const next = String(username).replace(/^@/, '').trim().toLowerCase();
+      if (!/^[a-z0-9_]{3,24}$/.test(next) || RESERVED.includes(next) ||
+        (await q('select 1 from users where username=$1 and id<>$2 union all select 1 from chats where link=$1', [next,target.id])).length)
+        throw new Bad('این آیدی قابل استفاده نیست');
+      await q('update users set username=$2 where id=$1', [target.id,next]);
+    }
+    await presence(target.id);
+    io.emit('changed');
+    const [updated] = await q('select id,username,display,bio from users where id=$1', [target.id]);
+    return updated;
   },
   async block(me, { user, on }) {
     const [u] = await q('select id,bot from users where username=$1', [String(user)]);
     if (!u || u.bot || u.id === me) throw new Bad('مجاز نیست');
-    await q(on ? 'insert into blocks values($1,$2) on conflict do nothing' : 'delete from blocks where user_id=$1 and blocked=$2', [me, u.id]);
+    await q(on ? 'insert into blocks values($1,$2) on conflict do nothing' : 'delete from blocks where user_id=$1 and blocked=$2', [me,u.id]);
+    io.to(u.id).emit('changed');
+    io.to(me).emit('changed');
+    return api.blockStatus(me, { user });
+  },
+  blockStatus: async (me, { user }) => {
+    const [u] = await q('select id from users where username=$1', [String(user)]);
+    if (!u) return { iBlocked:false, blockedMe:false };
+    const [s] = await q(`select
+      exists(select 1 from blocks where user_id=$1 and blocked=$2) as "iBlocked",
+      exists(select 1 from blocks where user_id=$2 and blocked=$1) as "blockedMe"`, [me,u.id]);
+    return s;
   },
   blocked: async (me, { user }) => (await q('select 1 from blocks b join users u on u.id=b.blocked where b.user_id=$1 and u.username=$2', [me, String(user)])).length > 0,
   async attach(me, a) {
@@ -641,7 +739,7 @@ io.on('connection', s => {
   for (const [name, fn] of Object.entries(api)) s.on(name, async (args, ack) => {
     if (typeof ack !== 'function') return;
     try {
-      const read = ['rooms', 'msgs', 'link', 'read', 'typing', 'me', 'blocked', 'isOwner', 'tracks', 'photos', 'myGifs', 'gifLink', 'pushKey'].includes(name);
+      const read = ['rooms', 'msgs', 'link', 'read', 'typing', 'me', 'blocked', 'blockStatus', 'isOwner', 'resolve', 'tracks', 'photos', 'myGifs', 'gifLink', 'pushKey'].includes(name);
       const key = s.data.me + (read ? 'r' : ''), n = (hits.get(key) || 0) + 1; hits.set(key, n);
       if (n > (read ? 1500 : 150)) throw new Bad('تلاش زیاد؛ یک دقیقه صبر کنید');
       if (!(await q('update sessions set active=now() where token=$1 and expires>now() returning 1', [s.data.token])).length) return s.disconnect(true);

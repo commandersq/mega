@@ -59,3 +59,17 @@ create table if not exists push_subscriptions(
   created_at timestamptz not null default now()
 );
 create index if not exists push_subscriptions_user on push_subscriptions(user_id);
+
+
+alter table users add column if not exists custom_status text;
+alter table users add column if not exists banner text;
+alter table users add column if not exists birthday date;
+alter table users add column if not exists presence_mode text not null default 'online';
+alter table messages add column if not exists client_nonce uuid;
+create unique index if not exists messages_sender_client_nonce
+  on messages(sender,client_nonce) where client_nonce is not null;
+create index if not exists members_user_chat on members(user_id,chat_id);
+create index if not exists sessions_user_expires on sessions(user_id,expires);
+create index if not exists blocks_blocked_user on blocks(blocked,user_id);
+create index if not exists hidden_user_message on hidden(user_id,message_id);
+create index if not exists messages_chat_created_desc on messages(chat_id,created_at desc);

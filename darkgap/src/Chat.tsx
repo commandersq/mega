@@ -15,10 +15,10 @@ import { Player, mb } from './Audio';
 import { askDelete } from './dialog';
 import Group from './Group';
 import Attachment from './File';
-import Pages, { UserProfile, pref } from './Pages';
+import Pages, { UserProfile, pref, presenceLabel, presenceTone } from './Pages';
 import { MessageCircle, Users, Settings, CircleUser, Search, Paperclip, Mic, Square, SendHorizontal, Check, ArrowRight, PenLine, ArrowUp, ChevronDown, ChevronUp, Reply, Copy, Forward, Pin, Trash2, Pencil, CheckCheck, X } from 'lucide-react';
 
-type Room = { id: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; online: boolean; bot: boolean; monthly: number | null; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean } }[] };
+type Room = { id: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; hide: boolean; i_blocked: boolean; blocked_me: boolean; presence_mode: 'online' | 'offline' | 'dnd'; custom_status: string | null; banner: string | null; online: boolean; bot: boolean; monthly: number | null; denied: string[]; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean; hide: boolean; custom_status: string | null; presence_mode: 'online' | 'offline' | 'dnd' } }[] };
 type Msg = { id: string; sender: string; body: string; created_at: string; edited_at: string | null; reply_to: string | null; buttons: [string, string][][] | null; file_id: string | null; album: string | null; size: number | null; duration: number | null; file_name: string | null; reactions: Record<string, string>; forwarded: string | null };
 
 const emojis = raw.trim().split(/\s+/);
@@ -33,6 +33,8 @@ export default function Chat({ me }: { me: string }) {
   const [reply, setReply] = useState<Msg | null>(null);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
+  const sendLock = useRef(false);
+  const [sending, setSending] = useState(false);
   const [menu, setMenu] = useState(false);
   const [info, setInfo] = useState(false);
   const [finding, setFinding] = useState(false);
@@ -119,7 +121,7 @@ export default function Chat({ me }: { me: string }) {
   useEffect(() => {
     let timer = 0;
     // چند رویداد پشت سر هم فقط یک بار بارگذاری می‌شوند
-    const load = () => { clearTimeout(timer); timer = window.setTimeout(() => { loadRooms(); loadMsgs(); }, 120); };
+    const load = () => { clearTimeout(timer); timer = window.setTimeout(() => { loadRooms(); loadMsgs(); }, 45); };
     const wake = () => { if (!document.hidden) { if (!socket.connected) socket.connect(); load(); } };
     const up = () => { setOnline(true); load(); }, down = () => setOnline(false);
     load();
@@ -173,11 +175,16 @@ export default function Chat({ me }: { me: string }) {
   async function send(e: FormEvent) {
     e.preventDefault();
     const body = text.trim();
-    if (!body) return;
+    if (!body || sendLock.current || sending || !active) return;
+    if (blockState?.iBlocked || blockState?.blockedMe) return;
+    sendLock.current = true;
+    setSending(true);
     try {
-      await (editing ? call('edit', { id: editing, body }) : call('send', { chat: active, body, reply: reply?.id }));
+      if (editing) await call('edit', { id: editing, body });
+      else await call('send', { chat: active, body, reply: reply?.id, clientNonce: crypto.randomUUID() });
       setText(''); setEditing(''); setReply(null); setError('');
     } catch (e) { fail(e as Error); }
+    finally { sendLock.current = false; setSending(false); }
   }
   const remove = (m: Msg, all: boolean) => call('remove', { id: m.id, all }).then(() => loadMsgs(), fail);
   async function openGifPicker() {
@@ -236,22 +243,26 @@ export default function Chat({ me }: { me: string }) {
   const photo = (r: Room) => r.kind === 'dm' ? r.members.find(m => m.user_id !== me)?.profiles.avatar : r.avatar;
   const contacts = rooms.filter(r => r.kind === 'dm').map(r => {
     const m = r.members.find(x => x.user_id !== me)!;
-    return { username: m.profiles.username, name: name(r), pic: avatar(name(r), photo(r)), open: () => { setPage('chats'); pick(r.id); },
-      status: m.profiles.banned ? tr('آخرین بازدید مدت‌ها پیش') : m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : m.online ? tr('آنلاین') : m.seen ? `${tr('آخرین بازدید')} ${day(m.seen)} ${time(m.seen)}` : tr('آفلاین') };
+    const tone = presenceTone({ online:m.online, hide:m.hide || m.i_blocked || m.blocked_me, presence_mode:m.presence_mode, banned:m.profiles.banned || m.i_blocked || m.blocked_me });
+    return { username:m.profiles.username, name:name(r),
+      pic:<span className="avatar-presence">{avatar(name(r),photo(r))}{tone !== 'none' && <i className={'presence-dot ' + tone} />}</span>,
+      customStatus:m.custom_status, online:m.online, open:() => { setPage('chats'); pick(r.id); },
+      status:m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : presenceLabel({online:m.online,hide:m.hide,presence_mode:m.presence_mode,seen:m.seen,banned:m.profiles.banned || m.i_blocked || m.blocked_me}) };
   });
   const logout = () => call('logout').finally(() => { localStorage.removeItem('dg'); location.reload(); });
   const channelReadOnly = !owner && (room?.kind === 'channel' || (room?.kind === 'group' && (room.locked || !!myRole?.muted)));
   const shown = msgs.filter(m => m.body.toLowerCase().includes(query.toLowerCase()));
 
   const other = room?.kind === 'dm' ? room.members.find(m => m.user_id !== me) : undefined;
-  const status = !room ? '' : other?.profiles.banned ? tr('آخرین بازدید مدت‌ها پیش') : other?.bot ? `${other.monthly} ${tr('کاربر ماهانه')}` : typing === room.id ? tr('در حال تایپ…') : other ? (other.online ? tr('آنلاین') : other.seen ? `${tr('آخرین بازدید')} ${day(other.seen)} ${time(other.seen)}` : tr('آفلاین'))
+  const blockState = other ? { iBlocked:other.i_blocked, blockedMe:other.blocked_me } : { iBlocked:false, blockedMe:false };
+  const status = !room ? '' : other?.bot ? `${other.monthly} ${tr('کاربر ماهانه')}` : typing === room.id ? tr('در حال تایپ…') : other ? presenceLabel({online:other.online,hide:other.hide,presence_mode:other.presence_mode,seen:other.seen,banned:other.profiles.banned || other.i_blocked || other.blocked_me})
     : room.kind === 'saved' ? '' : `${room.count} ${tr('عضو')}`;
 
   const shared = (u: string) => rooms.filter(r => r.kind === 'group' && r.members.some(m => m.profiles.username === u)).map(r => ({ id: r.id, name: name(r) }));
   const find = (u: string) => {
     const dm = rooms.find(r => r.kind === 'dm' && r.members.some(m => m.profiles.username === u && m.user_id !== me));
     const m = rooms.flatMap(r => r.members).find(x => x.profiles.username === u);
-    return { dm: dm?.id, groups: shared(u), status: !m ? '' : m.profiles.banned ? tr('آخرین بازدید مدت‌ها پیش') : m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : m.online ? tr('آنلاین') : m.seen ? `${tr('آخرین بازدید')} ${day(m.seen)} ${time(m.seen)}` : tr('آفلاین') };
+    return { dm:dm?.id, groups:shared(u), status:!m ? '' : m.bot ? `${m.monthly} ${tr('کاربر ماهانه')}` : presenceLabel({online:m.online,hide:m.hide,presence_mode:m.presence_mode,seen:m.seen,banned:m.profiles.banned || m.i_blocked || m.blocked_me}) };
   };
   const chosen = msgs.filter(m => picked.includes(m.id));
   const removeAll = () => askDelete(tr('این پیام‌ها حذف شوند؟'), chosen.every(m => m.sender === me || owner) ? tr('برای بقیه هم حذف شود') : undefined).then(async r => { if (r === null) return; for (const m of chosen) await remove(m, r === 'all'); setPicked([]); });
@@ -321,13 +332,21 @@ export default function Chat({ me }: { me: string }) {
           <header>
             <button className="icon back" aria-label={tr('بازگشت')} onClick={() => setActive('')}><ArrowRight /></button>
             <button className="title" onClick={() => setInfo(!info)}>
-              {avatar(name(room), photo(room))}
-              <span><b>{name(room)}<Badge user={other?.profiles.username ?? room.link} verified={other?.profiles.verified} /></b><small>{status}</small></span>
+              {other ? <span className="avatar-presence">{avatar(name(room), photo(room))}{presenceTone({online:other.online,hide:other.hide || other.i_blocked || other.blocked_me,presence_mode:other.presence_mode,banned:other.profiles.banned}) !== 'none' && <i className={'presence-dot ' + presenceTone({online:other.online,hide:other.hide || other.i_blocked || other.blocked_me,presence_mode:other.presence_mode,banned:other.profiles.banned || other.i_blocked || other.blocked_me})} />}</span> : avatar(name(room), photo(room))}
+              <span><b>{name(room)}<Badge user={other?.profiles.username ?? room.link} verified={other?.profiles.verified} /></b>
+                {other?.custom_status && <small className="status-chip">{other.custom_status}</small>}
+                <small>{status}</small></span>
             </button>
             {finding && <input className="pill find" autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={tr('جستجو')} />}
             <button className="icon" aria-label={tr('جستجو')} onClick={() => { setFinding(!finding); setQuery(''); }}><Search size={21} /></button>
           </header>
-          {info && <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id} name={name(room)} status={status} pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio} verified={other?.profiles.verified} banned={other?.profiles.banned} bot={other?.bot} canManagePhotos={!!room && (room.kind === 'group' || room.kind === 'channel') && room.members.some(m => m.user_id === me && m.role === 'owner')} msgs={msgs} close={() => setInfo(false)}>
+          {info && <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id}
+            targetUserId={other?.user_id} botUserId={other?.bot ? other.user_id : undefined} name={name(room)} status={status}
+            online={other?.online} hide={other?.hide || other?.i_blocked || other?.blocked_me} presenceMode={other?.presence_mode} customStatus={other?.custom_status} banner={other?.banner}
+            pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio}
+            verified={other?.profiles.verified} banned={other?.profiles.banned} bot={other?.bot}
+            canManagePhotos={!!room && (room.kind === 'group' || room.kind === 'channel') && room.members.some(m => m.user_id === me && m.role === 'owner')}
+            msgs={msgs} close={() => setInfo(false)}>
             {room.kind === 'group' || room.kind === 'channel' ? <Group room={room} me={me} edit={() => setMaker('edit')} profile={setMention} /> : null}
           </UserProfile>}
           {room.pinned && <div className="pinned">
@@ -355,7 +374,11 @@ export default function Chat({ me }: { me: string }) {
                     if (held.current) held.current = false;
                     else setPicked(picked.includes(m.id) ? picked.filter(x => x !== m.id) : [...picked, m.id]);
                   }}>
-                  {room.kind === 'group' && m.sender !== me && <b className="who" onClick={e => { e.stopPropagation(); const u = who(m.sender); if (u) setMention(u); }}>{who(m.sender)}<Badge user={who(m.sender)} verified={room.members.find(x => x.user_id === m.sender)?.profiles.verified} /></b>}
+                  {room.kind === 'group' && m.sender !== me && <b className="who" onClick={e => { e.stopPropagation(); const u = who(m.sender); if (u) setMention(u); }}>
+                    {who(m.sender)}<Badge user={who(m.sender)} verified={room.members.find(x => x.user_id === m.sender)?.profiles.verified} />
+                    {(() => { const member = room.members.find(x => x.user_id === m.sender); const tone = member ? presenceTone({online:member.online,hide:member.hide,presence_mode:member.presence_mode}) : 'none'; return tone !== 'none' && <i className={'presence-dot inline ' + tone} />; })()}
+                    {room.members.find(x => x.user_id === m.sender)?.custom_status && <small className="status-chip">{room.members.find(x => x.user_id === m.sender)?.custom_status}</small>}
+                  </b>}
                   {m.forwarded && <b>{tr('فوروارد از')} {m.forwarded}</b>}
                   {m.reply_to && <blockquote dir="auto">{msgs.find(x => x.id === m.reply_to)?.body.slice(0, 80) ?? tr('پیام قدیمی‌تر')}</blockquote>}
                   {m.file_id && <div className={m.album ? 'album' : ''}>{(m.album ? shown.filter(x => x.album === m.album) : [m]).map(x => <Attachment key={x.id} id={x.id} name={x.file_name ?? 'file'} size={x.size} duration={x.duration} />)}</div>}
@@ -394,15 +417,22 @@ export default function Chat({ me }: { me: string }) {
               </div>
             </div>
           ))(msgs.find(x => x.id === sel))}
-          {channelReadOnly ? <p className="note">{tr('ارسال پیام برای شما بسته است')}</p> : <>
+          {channelReadOnly ? <p className="note">{tr('ارسال پیام برای شما بسته است')}</p>
+            : room.kind === 'dm' && blockState?.iBlocked
+              ? <div className="blocked-composer"><span>{tr('این کاربر را مسدود کرده‌ای')}</span><button className="primary" onClick={() => call('block', { user:other?.profiles.username, on:false }).then(() => loadRooms(), e => fail(e as Error))}>{tr('رفع مسدودی')}</button></div>
+            : room.kind === 'dm' && blockState?.blockedMe
+              ? <p className="blocked-composer">{tr('مسدود شده‌اید از طرف کاربر')}</p>
+            : room.kind === 'dm' && !blockState
+              ? <p className="blocked-composer">{tr('در حال بررسی دسترسی…')}</p>
+            : <>
             {(reply || editing) && <button className="replybar" onClick={() => { setReply(null); if (editing) { setEditing(''); setText(''); } }}>
-              {editing ? tr('ویرایش پیام') : `${tr('پاسخ به:')} ${reply!.body.slice(0, 50)}`} ✕</button>}
+              {editing ? tr('ویرایش پیام') : (tr('پاسخ به:') + ' ' + reply!.body.slice(0, 50))} ✕</button>}
             <form className="send" onSubmit={send}>
-              <button type="button" className="icon" aria-label={tr('پیوست')} disabled={busy} onClick={() => setAttach(true)}>{busy ? '…' : <Paperclip size={21} />}</button>
-              <button type="button" className="icon gif-picker-button" aria-label={tr('گیف‌های من')} onClick={openGifPicker}><span className="gif-pill">GIF</span></button>
+              <button type="button" className="icon" aria-label={tr('پیوست')} disabled={busy || sending} onClick={() => setAttach(true)}>{busy ? '…' : <Paperclip size={21} />}</button>
+              <button type="button" className="icon gif-picker-button" aria-label={tr('گیف‌های من')} disabled={sending} onClick={openGifPicker}><span className="gif-pill">GIF</span></button>
               {other?.bot && <button type="button" className="icon kbbtn" aria-label="keyboard" onClick={() => setKb(!kb)}><ArrowUp size={18} /></button>}
-              <input className="pill" value={text} onChange={e => { setText(e.target.value); if (Date.now() - typed.current > 1500) { typed.current = Date.now(); call('typing', { chat: active }).catch(() => {}); } }} maxLength={4000} placeholder={tr('پیام')} dir="auto" />
-              {text.trim() || editing ? <button className="go ready" aria-label={tr('ارسال')}>{editing ? <Check /> : <SendHorizontal />}</button>
+              <input className="pill" value={text} disabled={sending} onChange={e => { setText(e.target.value); if (Date.now() - typed.current > 1500) { typed.current = Date.now(); call('typing', { chat: active }).catch(() => {}); } }} maxLength={4000} placeholder={tr('پیام')} dir="auto" />
+              {text.trim() || editing ? <button className="go ready" disabled={sending} aria-label={tr('ارسال')}>{sending ? '…' : editing ? <Check /> : <SendHorizontal />}</button>
                 : <button type="button" className={rec ? 'go ready rec' : 'go ready'} aria-label={tr('پیام صوتی')} onClick={record}>{rec ? <Square /> : <Mic />}</button>}
             </form>
             {other?.bot && kb && <div className="keyboard"><button onClick={() => { act('send', { chat: room.id, body: '/start' }); setKb(false); }}>/start</button></div>}
