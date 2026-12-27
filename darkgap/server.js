@@ -428,7 +428,7 @@ const api = {
     if (bio !== undefined) await q('update users set bio=$2 where id=$1', [bot.id, String(bio).trim().slice(0, 140)]);
     if (username !== undefined) {
       const u = String(username).replace(/^@/, '').trim().toLowerCase();
-      if (!/^[a-z0-9_]{3,24}$/.test(u) || RESERVED.includes(u) || (await q('select 1 from users where username=$1 and id<>$2 union all select 1 from chats where link=$1', [u, bot.id])).length) throw new Bad('این نام کاربری گرفته شده');
+      if (!/^[a-z0-9_]{3,24}$/.test(u) || (RESERVED.includes(u) && u !== bot.username) || (await q('select 1 from users where username=$1 and id<>$2 union all select 1 from chats where link=$1', [u, bot.id])).length) throw new Bad('این نام کاربری گرفته شده');
       await q('update users set username=$2 where id=$1', [bot.id, u]);
     }
     if (avatar !== undefined) {
