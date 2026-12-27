@@ -9,5 +9,5 @@ python-bidi>=0.4,<1.0
 fonttools>=4.40,<5.0
 
 Pillow>=11,<13
-pillow-heif==1.8.1
+pillow-heif==1.8.0
 pillow-avif-plugin==1.4.4
