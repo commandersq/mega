@@ -9,7 +9,7 @@ import { isProtected, onText, onButton } from './bot.js';
 pg.types.setTypeParser(20, Number);
 import bcrypt from 'bcryptjs';
 import { randomBytes, randomUUID, createHash } from 'crypto';
-import { readFile, writeFile, unlink, mkdir, stat } from 'fs/promises';
+import { readFile, writeFile, unlink, mkdir, stat, symlink } from 'fs/promises';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'fs';
 
@@ -114,7 +114,7 @@ const add = async (me, a, file) => {
 const makeGif = (input, output, filename) => new Promise((resolve, reject) => {
   const image = /\\.(png|jpe?g|webp)$/i.test(filename);
   const args = ['-hide_banner','-loglevel','error','-y'];
-  if (image) args.push('-f','image2','-loop','1','-framerate','12');
+  if (image) args.push('-loop','1','-framerate','12');
   args.push('-i',input);
   if (image) args.push('-t','2');
   else args.push('-t','10');
@@ -443,8 +443,11 @@ const api = {
       if (!/\.(png|jpe?g|webp|mp4|webm|mov)$/i.test(f.name)) throw new Bad('فقط عکس یا ویدیو بفرست');
       if (Number(f.size) > 50 * 1024 * 1024) throw new Bad('حجم فایل برای تبدیل حداکثر ۵۰ مگابایت است');
       const gifId = randomUUID(), output = `uploads/${gifId}`;
+      const extension = (f.name.match(/\\.[a-z0-9]+$/i)?.[0] || '.bin').toLowerCase();
+      const source = `uploads/${f.id}${extension}`;
       try {
-        await makeGif(`uploads/${f.id}`, output, f.name);
+        await symlink(`uploads/${f.id}`, source);
+        await makeGif(source, output, f.name);
         const info = await stat(output);
         if (!info.size) throw new Error('empty gif');
         await q("insert into files(id,owner,size,name,done,attached) values($1,$2,$3,'gif.gif',true,true)", [gifId, targetBot.id, info.size]);
@@ -455,11 +458,14 @@ const api = {
         await notify(a.chat, targetBot.id, true);
       } catch (e) {
         console.error('GIF conversion failed:', e?.message || e);
+        await unlink(source).catch(() => {});
         await unlink(output).catch(() => {});
         await q('delete from files where id=$1', [f.id]).catch(() => {});
         await unlink(`uploads/${f.id}`).catch(() => {});
         await q("insert into messages(chat_id,sender,body) values($1,$2,$3)", [a.chat, targetBot.id, 'تبدیل فایل به گیف انجام نشد. لطفاً یک عکس یا ویدیوی دیگر امتحان کن.']);
         await notify(a.chat, targetBot.id, true);
+      } finally {
+        await unlink(source).catch(() => {});
       }
       return;
     }
