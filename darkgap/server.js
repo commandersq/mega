@@ -166,7 +166,7 @@ const api = {
     const name = String(id).replace(/^@/, '').toLowerCase();
     const [u] = await q('select username,coalesce(display,username) title,bio about,avatar from users where username=$1', [name]);
     if (u) return { type: 'user', ...u };
-    const [c] = await q('select id,kind,title,about,avatar,(select count(*)::int from members where chat_id=chats.id) count,exists(select 1 from members where chat_id=chats.id and user_id=$2) as member from chats where (public and link=$1) or (kind=\'channel\' and id::text=$1)', [name, me]);
+    const [c] = await q('select id,kind,title,about,avatar,(select count(*)::int from members where chat_id=chats.id) count,exists(select 1 from members where chat_id=chats.id and user_id=$2) as member from chats where (public and link=$1) or (kind in (\'group\',\'channel\') and id::text=$1)', [name, me]);
     return c ? { type: 'chat', ...c } : null;
   },
   async tracks(me, { chat }) {
@@ -336,8 +336,8 @@ const api = {
     await notify(chat);
   },
   async join(me, { code }) {
-    const [found] = await q("select id from chats where (kind='channel' and id::text=$1) or (public and link=$1)", [String(code)]);
-    if (!found) throw new Bad('کانال پیدا نشد');
+    const [found] = await q("select id from chats where (kind in ('group','channel') and id::text=$1) or (public and link=$1)", [String(code)]);
+    if (!found) throw new Bad('آیدی پیدا نشد');
     code = found.id;
     if ((await q('select 1 from bans where chat_id=$1 and user_id=$2', [code, me])).length) throw new Bad('این کاربر بن شده است');
     await join(code, me); await notify(code); return code;
