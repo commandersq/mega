@@ -224,13 +224,13 @@ export default function Pages(p: Props) {
   if (p.page === 'contacts') return (
     <div className="page"><h2>{tr('مخاطبین')}</h2>
       <div className="card">
-        <Row icon={<Users />} color="#2f7dd1" title={tr('گروه تازه')} sub={tr('ساخت گروه')} on={() => p.make('group')} />
-        <Row icon={<Megaphone />} color="#2e9d57" title={tr('کانال تازه')} sub={tr('ساخت کانال')} on={() => p.make('channel')} />
-        <Row icon={<UserPlus />} color="#d7263d" title={tr('پیام به نام کاربری')} sub={tr('گفتگوی خصوصی')} on={() => ask(tr('نام کاربری'), '').then(u => u && p.start(u.trim().toLowerCase()))} />
-        <Row icon={<Link />} color="#d98a1c" title={tr('پیوستن به کانال')} sub={tr('با کد یا لینک')} on={() => p.make('join')} />
-        <Row icon={<Bookmark />} color="#7a4fd0" title={tr('پیام‌های ذخیره‌شده')} sub={tr('یادداشت برای خودتان')} on={() => p.make('saved')} />
+        <Row icon={<Users />} color="#fff" title={tr('گروه تازه')} sub={tr('ساخت گروه')} on={() => p.make('group')} />
+        <Row icon={<Megaphone />} color="#fff" title={tr('کانال تازه')} sub={tr('ساخت کانال')} on={() => p.make('channel')} />
+        <Row icon={<UserPlus />} color="#fff" title={tr('پیام به نام کاربری')} sub={tr('گفتگوی خصوصی')} on={() => ask(tr('نام کاربری'), '').then(u => u && p.start(u.trim().toLowerCase()))} />
+        <Row icon={<Link />} color="#fff" title={tr('پیوستن به کانال')} sub={tr('با کد یا لینک')} on={() => p.make('join')} />
+        <Row icon={<Bookmark />} color="#fff" title={tr('پیام‌های ذخیره‌شده')} sub={tr('یادداشت برای خودتان')} on={() => p.make('saved')} />
       </div>
-      {publics.length > 0 && <div className="card">{publics.map(c => <Row key={c.id} icon={<Megaphone />} color="#555" title={c.title} sub={tr('کانال عمومی')} on={() => p.join(c.id)} />)}</div>}
+      {publics.length > 0 && <div className="card">{publics.map(c => <Row key={c.id} icon={<Megaphone />} color="#fff" title={c.title} sub={tr('کانال عمومی')} on={() => p.join(c.id)} />)}</div>}
       <div className="card">{p.contacts.length === 0 && <p className="note">{tr('با ساختن گفتگوی خصوصی، مخاطب اینجا دیده می‌شود.')}</p>}
         {p.contacts.map(c => <button className="row" key={c.username} onClick={c.open}>{c.pic}<span><b>{c.name}</b></span></button>)}</div>
     </div>
@@ -242,15 +242,15 @@ export default function Pages(p: Props) {
   const picker = <input type="file" accept="image/*" hidden onChange={e => { photo(e.target.files?.[0]); e.target.value = ''; }} />;
   const bannerPicker = <input type="file" accept="image/*" hidden onChange={e => { setBanner(e.target.files?.[0]); e.target.value = ''; }} />;
   const rows: [string, ReactNode, string, string, string][] = [
-    ['account', <User />, '#2f7dd1', tr('حساب'), tr('نام کاربری، نام و بیو')],
-    ['chat', <MessageCircle />, '#d98a1c', tr('تنظیمات گفتگو'), tr('تم و اندازه متن')],
-    ['privacy', <Lock />, '#2e9d57', tr('حریم خصوصی و امنیت'), tr('آخرین بازدید و رمز')],
-    ['notify', <Bell />, '#d7263d', tr('اعلان‌ها'), tr('صدای پیام')],
-    ['data', <Database />, '#4a6fd8', tr('داده و حافظه'), tr('دانلود رسانه')],
-    ['folders', <Folder />, '#2f9bd1', tr('پوشه‌های گفتگو'), tr('تب‌های لیست')],
-    ['devices', <Laptop />, '#2aa5a0', tr('دستگاه‌ها'), `${devices} ${tr('نشست فعال')}`]];
+    ['account', <User />, '#fff', tr('حساب'), tr('نام کاربری، نام و بیو')],
+    ['chat', <MessageCircle />, '#fff', tr('تنظیمات گفتگو'), tr('تم و اندازه متن')],
+    ['privacy', <Lock />, '#fff', tr('حریم خصوصی و امنیت'), tr('آخرین بازدید و رمز')],
+    ['notify', <Bell />, '#fff', tr('اعلان‌ها'), tr('صدای پیام')],
+    ['data', <Database />, '#fff', tr('داده و حافظه'), tr('دانلود رسانه')],
+    ['folders', <Folder />, '#fff', tr('پوشه‌های گفتگو'), tr('تب‌های لیست')],
+    ['devices', <Laptop />, '#fff', tr('دستگاه‌ها'), `${devices} ${tr('نشست فعال')}`]];
 
-  rows.push(['language', <Globe />, '#7a4fd0', tr('زبان'), lang === 'en' ? 'English' : 'فارسی']);
+  rows.push(['language', <Globe />, '#fff', tr('زبان'), lang === 'en' ? 'English' : 'فارسی']);
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
