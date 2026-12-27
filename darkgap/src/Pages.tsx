@@ -331,9 +331,12 @@ export default function Pages(p: Props) {
         <label className="banner-control"><Camera size={16} />{tr('تنظیم بنر')}{bannerPicker}</label>
       </div>
       <div className="profile-identity own">
-        {settings
-          ? <label className="photo">{me.avatar ? <img src={me.avatar} alt={tr('عکس پروفایل')} /> : <i>{me.username[0].toUpperCase()}</i>}<em><Camera size={18} /></em>{picker}</label>
-          : <div className="photo" onClick={() => setView(true)}>{me.avatar ? <img src={me.avatar} alt="" /> : <i>{me.username[0].toUpperCase()}</i>}</div>}
+        <div className="profile-avatar own-avatar">
+          {settings
+            ? <label className="photo">{me.avatar ? <img src={me.avatar} alt={tr('عکس پروفایل')} /> : <i>{me.username[0].toUpperCase()}</i>}<em><Camera size={18} /></em>{picker}</label>
+            : <div className="photo" onClick={() => setView(true)}>{me.avatar ? <img src={me.avatar} alt="" /> : <i>{me.username[0].toUpperCase()}</i>}</div>}
+          <i className={'presence-dot ' + presenceTone({online:me.presence_mode !== 'offline',presence_mode:me.presence_mode})} />
+        </div>
         {view && <Photos owner={me.username} mine close={() => { setView(false); load(); }} />}
         <div className="profile-names"><h2>{me.display || me.username}<Badge user={me.username} verified={me.verified} /></h2>
           {me.custom_status && <span className="status-chip">{me.custom_status}</span>}
