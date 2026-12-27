@@ -334,10 +334,10 @@ export default function Chat({ me }: { me: string }) {
           <header>
             <button className="icon back" aria-label={tr('بازگشت')} onClick={() => setActive('')}><ArrowRight /></button>
             <button className="title" onClick={() => setInfo(!info)}>
-              {other ? <span className="avatar-presence">{avatar(name(room), photo(room))}{presenceTone({online:other.online,hide:other.hide || other.i_blocked || other.blocked_me,presence_mode:other.presence_mode,banned:other.profiles.banned}) !== 'none' && <i className={'presence-dot ' + presenceTone({online:other.online,hide:other.hide || other.i_blocked || other.blocked_me,presence_mode:other.presence_mode,banned:other.profiles.banned || other.i_blocked || other.blocked_me})} />}</span> : avatar(name(room), photo(room))}
-              <span><b>{name(room)}<Badge user={other?.profiles.username ?? room.link} verified={other?.profiles.verified} /></b>
-                {other?.custom_status && <small className="status-chip">{other.custom_status}</small>}
-                <small>{status}</small></span>
+              {avatar(name(room), photo(room))}
+              <span><b className="chat-name-line"><span className="chat-name-text">{name(room)}</span><Badge user={other?.profiles.username ?? room.link} verified={other?.profiles.verified} />
+                {other?.custom_status && <small className="status-chip">{presenceTone({online:other.online,hide:other.hide || other.i_blocked || other.blocked_me,presence_mode:other.presence_mode,banned:other.profiles.banned || other.i_blocked || other.blocked_me}) !== 'none' && <i className={'chat-status-dot ' + presenceTone({online:other.online,hide:other.hide || other.i_blocked || other.blocked_me,presence_mode:other.presence_mode,banned:other.profiles.banned || other.i_blocked || other.blocked_me})} />}{other.custom_status}</small>}
+              </b><small>{status}</small></span>
             </button>
             {finding && <input className="pill find" autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={tr('جستجو')} />}
             <button className="icon" aria-label={tr('جستجو')} onClick={() => { setFinding(!finding); setQuery(''); }}><Search size={21} /></button>
@@ -378,8 +378,7 @@ export default function Chat({ me }: { me: string }) {
                   }}>
                   {room.kind === 'group' && m.sender !== me && <b className="who" onClick={e => { e.stopPropagation(); const u = who(m.sender); if (u) setMention(u); }}>
                     {who(m.sender)}<Badge user={who(m.sender)} verified={room.members.find(x => x.user_id === m.sender)?.profiles.verified} />
-                    {(() => { const member = room.members.find(x => x.user_id === m.sender); const tone = member ? presenceTone({online:member.online,hide:member.hide,presence_mode:member.presence_mode}) : 'none'; return tone !== 'none' && <i className={'presence-dot inline ' + tone} />; })()}
-                    {room.members.find(x => x.user_id === m.sender)?.custom_status && <small className="status-chip">{room.members.find(x => x.user_id === m.sender)?.custom_status}</small>}
+                    {(() => { const member = room.members.find(x => x.user_id === m.sender); return member?.custom_status && <small className="status-chip">{presenceTone({online:member.online,hide:member.hide,presence_mode:member.presence_mode}) !== 'none' && <i className={'chat-status-dot ' + presenceTone({online:member.online,hide:member.hide,presence_mode:member.presence_mode})} />}{member.custom_status}</small>; })()}
                   </b>}
                   {m.forwarded && <b>{tr('فوروارد از')} {m.forwarded}</b>}
                   {m.reply_to && <blockquote dir="auto">{msgs.find(x => x.id === m.reply_to)?.body.slice(0, 80) ?? tr('پیام قدیمی‌تر')}</blockquote>}
