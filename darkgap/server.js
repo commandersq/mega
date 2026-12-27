@@ -128,7 +128,7 @@ const pushToUser = async (userId, payload) => {
 const notify = async (chat, sender = null, isMessage = false, preview = '') => {
   const members = await q(`select m.user_id from members m
     where m.chat_id=$1 and exists(select 1 from sessions s where s.user_id=m.user_id and s.expires>now())`, [chat]);
-  let senderName = 'DarkGap';
+  let senderName = 'پیام';
   if (isMessage && sender) {
     const [profile] = await q("select coalesce(nullif(display,''),username) as name from users where id=$1", [sender]);
     senderName = profile?.name || senderName;
@@ -143,7 +143,7 @@ const notify = async (chat, sender = null, isMessage = false, preview = '') => {
   }
   if (body.length < rawBody.length) body += '…';
   const payload = {
-    title: 'دارکنایت گپ ● از طرف ' + senderName,
+    title: 'پیام ● از طرف ' + senderName,
     body, icon: '/icon.svg', badge: '/icon.svg', tag: 'darkgap-' + chat,
     data: { chatId: String(chat) },
     actions: [{ action: 'read', title: 'علامت‌گذاری به‌عنوان خوانده' }]
@@ -748,4 +748,4 @@ io.on('connection', s => {
   });
 });
 const PORT = Number(process.env.PORT || 3000);
-http.listen(PORT, '0.0.0.0', () => console.log(`DarkGap listening on 0.0.0.0:${PORT}`));
+http.listen(PORT, '0.0.0.0', () => console.log(`Payam Messenger listening on 0.0.0.0:${PORT}`));
