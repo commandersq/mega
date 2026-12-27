@@ -12,11 +12,13 @@ export default function Attachment(p: Props) {
 function Media({ id, name, size }: Props) {
   const [url, setUrl] = useState('');
   const [expanded, setExpanded] = useState(false);
-  const [go, setGo] = useState(!localStorage.getItem('manual'));
+  const gif = /\.gif$/i.test(name);
+  const [go, setGo] = useState(gif || !localStorage.getItem('manual'));
   const image = /\.(png|jpe?g|gif|webp)$/i.test(name);
   const video = /\.(mp4|webm|mov|m4v)$/i.test(name);
   useEffect(() => { if (go) call<string>('link', { id }).then(setUrl, () => {}); }, [id, go]);
-  if (!url) return <button className="media-load" onClick={() => setGo(true)}>{name} · {tr('برای بارگذاری بزنید')}</button>;
+  if (!url) return gif ? <div className="media-loading" aria-label={name}><span className="media-loading-shimmer" /></div>
+    : <button className="media-load" onClick={() => setGo(true)}>{name} · {tr('برای بارگذاری بزنید')}</button>;
   return (
     <div className="media-attachment">
       {image && <div className="media-visual">
