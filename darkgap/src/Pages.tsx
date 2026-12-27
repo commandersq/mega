@@ -37,10 +37,7 @@ type PresenceInfo = { online?: boolean; hide?: boolean; seen?: string | null; ba
 export const presenceLabel = (p: PresenceInfo) => {
   if (p.banned) return tr('آخرین بازدید خیلی وقت پیش');
   if (p.hide) return tr('بازدید به تازگی');
-  if (p.presence_mode === 'dnd') return tr('مزاحم نشوید');
-  if (p.presence_mode === 'offline') return tr('آفلاین');
-  if (p.online) return tr('آنلاین');
-  if (!p.seen) return tr('آفلاین');
+  if (!p.seen) return tr('بازدید به تازگی');
   const days = Math.floor(Math.max(0, Date.now() - new Date(p.seen).getTime()) / 86400000);
   if (days < 7) return tr('بازدید به تازگی');
   if (days < 14) return tr('آخرین بازدید ۱ هفته پیش');
