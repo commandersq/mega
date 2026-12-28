@@ -338,3 +338,10 @@ nav{animation:tabin .28s ease-out}
 .primary:disabled,.go:disabled{opacity:.55}
 .payam-startup{height:100%;min-height:100dvh;display:grid;align-content:center;justify-items:center;gap:12px;background:#050505;color:#fff}
 .payam-startup b{font-size:26px}.payam-startup span{font-size:13px;color:#b9b9b9}
+
+
+/* Compact channel view counter and grouped reactions */
+.message-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.channel-meta{white-space:nowrap;flex-wrap:nowrap;gap:8px}
+.channel-views{display:inline-flex;align-items:center;gap:3px;color:var(--mute);font-variant-numeric:tabular-nums}
+.re{display:inline-flex;align-items:center;gap:3px;margin-inline-start:5px;padding:2px 6px;border-radius:10px;background:#8882;font-size:12px}
