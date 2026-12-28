@@ -14,14 +14,15 @@ export default function Group({ room, me, edit, profile, close }: { room: Room; 
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'members' | 'link'>('members');
   const [search, setSearch] = useState('');
-  const [notifications, setNotifications] = useState(true);
+  const [notifications, setNotifications] = useState(() => !localStorage.getItem('muted')?.split(',').filter(Boolean).includes(room.id));
   const role = room.members.find(m => m.user_id === me)?.role;
   const owner = role === 'owner', admin = owner || role === 'admin', group = room.kind === 'group';
   const [logs, setLogs] = useState<{ id: string; action: string; at: string; actor: string; target: string | null }[] | null>(null);
   const perms = [['delete', 'حذف پیام'], ['invite', 'افزودن عضو'], ['kick', 'حذف عضو'], ['ban', 'بن کردن'], ['mute', 'بستن ارسال'], ['info', 'ویرایش اطلاعات'], ['pin', 'سنجاق']];
   const act = (event: string, args: object) => call(event, { chat: room.id, ...args }).then(() => { setError(''); setMenu(''); if (banned) load(); }, e => setError(e.message));
   const load = () => call<{ id: string; username: string }[]>('banned', { chat: room.id }).then(setBanned, e => setError(e.message));
-  useEffect(() => { setBanned(null); setMenu(''); setTab('members'); setSearch(''); }, [room.id]);
+  useEffect(() => { setBanned(null); setMenu(''); setTab('members'); setSearch(''); setNotifications(!localStorage.getItem('muted')?.split(',').filter(Boolean).includes(room.id)); }, [room.id]);
+  const toggleNotifications = () => { const muted = localStorage.getItem('muted')?.split(',').filter(Boolean) || []; const next = muted.includes(room.id) ? muted.filter(id => id !== room.id) : [...muted, room.id]; localStorage.setItem('muted', next.join(',')); setNotifications(!next.includes(room.id)); };
   const item = (label: string, action: string, user: string) => <button onClick={() => act('moderate', { user, action })}>{tr(label)}</button>;
   const filtered = useMemo(() => room.members.filter(m => (m.profiles.display || m.profiles.username).toLowerCase().includes(search.toLowerCase())), [room.members, search]);
   const admins = room.members.filter(m => m.role !== 'member');
@@ -62,7 +63,7 @@ export default function Group({ room, me, edit, profile, close }: { room: Room; 
     {error && <p role="alert" className="note">{tr(error)}</p>}
     <section className="group-profile-details">
       <div className="group-profile-username"><small>{group ? tr('نام کاربری گروه') : tr('نام کاربری کانال')}</small><b dir="ltr">{link}</b><button aria-label={tr('اشتراک')} onClick={() => { if (room.link) void navigator.clipboard?.writeText(link); }}><Share2 size={20}/></button></div>
-      <button className="group-profile-setting" onClick={() => setNotifications(!notifications)}><Bell size={22}/><b>{tr('اعلان‌ها')}</b><span className={'group-toggle' + (notifications ? ' on' : '')}>{notifications ? <Bell size={15}/> : <BellOff size={15}/>}</span></button>
+      <button className="group-profile-setting" onClick={toggleNotifications}><Bell size={22}/><b>{tr('اعلان‌ها')}</b><span className={'group-toggle' + (notifications ? ' on' : '')}>{notifications ? <Bell size={15}/> : <BellOff size={15}/>}</span></button>
       <button className="group-profile-setting" onClick={() => { setTab('members'); setSearch(''); }}><Users size={22}/><b>{tr('مدیران')}</b><small>{admins.length}</small></button>
     </section>
     <div className="group-profile-tabs"><button className={tab === 'members' ? 'on' : ''} onClick={() => setTab('members')}>{tr('اعضا')}</button><button className={tab === 'link' ? 'on' : ''} onClick={() => setTab('link')}>{tr('لینک')}</button></div>
