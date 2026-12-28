@@ -38,6 +38,7 @@ export default function Chat({ me }: { me: string }) {
   const [sending, setSending] = useState(false);
   const [menu, setMenu] = useState(false);
   const [info, setInfo] = useState(false);
+  const [profileTarget, setProfileTarget] = useState<Room['members'][number] | null>(null);
   const [finding, setFinding] = useState(false);
   const [filter, setFilter] = useState('');
   const [sel, setSel] = useState('');
@@ -412,6 +413,17 @@ export default function Chat({ me }: { me: string }) {
             {finding && <input className="pill find" autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={tr('جستجو')} />}
             <button className="icon" aria-label={tr('جستجو')} onClick={() => { setFinding(!finding); setQuery(''); }}><Search size={21} /></button>
           </header>
+          {profileTarget && <UserProfile groups={shared(profileTarget.profiles.username)} open={setActive} id={room.id}
+            targetUserId={profileTarget.user_id} botUserId={profileTarget.bot ? profileTarget.user_id : undefined}
+            name={profileTarget.profiles.display || profileTarget.profiles.username}
+            status={profileTarget.bot ? tr('ربات') : presenceLabel({ hide:profileTarget.hide || profileTarget.i_blocked || profileTarget.blocked_me, seen:profileTarget.seen, banned:profileTarget.profiles.banned })}
+            online={profileTarget.online} hide={profileTarget.hide || profileTarget.i_blocked || profileTarget.blocked_me}
+            presenceMode={profileTarget.presence_mode} banner={profileTarget.banner}
+            pic={avatar(profileTarget.profiles.display || profileTarget.profiles.username, profileTarget.profiles.avatar)}
+            username={profileTarget.profiles.username} bio={profileTarget.profiles.bio}
+            verified={profileTarget.profiles.verified} banned={profileTarget.profiles.banned} bot={profileTarget.bot}
+            canManagePhotos={false} msgs={[]} blocked={profileTarget.i_blocked} viewerId={me}
+            mediaUserId={profileTarget.user_id} close={() => setProfileTarget(null)} />}
           {info && <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id}
             targetUserId={other?.user_id} botUserId={other?.bot ? other.user_id : undefined} name={name(room)} status={status}
             online={other?.online} hide={other?.hide || other?.i_blocked || other?.blocked_me} presenceMode={other?.presence_mode} banner={other?.banner}
@@ -435,7 +447,7 @@ export default function Chat({ me }: { me: string }) {
             {shown.map((m, i) => m.album && shown[i - 1]?.album === m.album ? null : (
               <div className={room.kind === 'group' ? 'line group-line' : 'line'} key={m.id} id={'m' + m.id} onClick={e => { if (e.target === e.currentTarget) { e.stopPropagation(); setPos(e.clientY); setAll(false); setSel(m.id); } }}>
                 {(!i || day(shown[i - 1].created_at) !== day(m.created_at)) && <div className="day">{day(m.created_at)}</div>}
-                {room.kind === 'group' && m.sender !== me && (() => { const member = room.members.find(x => x.user_id === m.sender); return member ? (member.profiles.avatar ? <img className="group-avatar" src={member.profiles.avatar} alt="" /> : <i className="group-avatar" style={{ background: member.profiles.name_color }}>{member.profiles.username[0]?.toUpperCase()}</i>) : null; })()}
+                {room.kind === 'group' && m.sender !== me && (() => { const member = room.members.find(x => x.user_id === m.sender); return member ? <button type="button" className="group-avatar-button" aria-label={tr('مشاهده پروفایل') + ' ' + (member.profiles.display || member.profiles.username)} onClick={e => { e.preventDefault(); e.stopPropagation(); setProfileTarget(member); }} onPointerDown={e => e.stopPropagation()}>{member.profiles.avatar ? <img className="group-avatar" src={member.profiles.avatar} alt="" /> : <i className="group-avatar" style={{ background: member.profiles.name_color }}>{member.profiles.username[0]?.toUpperCase()}</i>}</button> : null; })()}
                 <article className={m.sender === me ? 'mine' : ''} onClick={e => { if (swiped.current) { swiped.current = false; e.stopPropagation(); return; } e.stopPropagation(); setPos(e.clientY); setAll(false); setSel(m.id); }}
                   onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); swipeStart.current = { x: e.clientX, y: e.clientY }; held.current = false; clearTimeout(hold.current); if (!picked.length) hold.current = window.setTimeout(() => { held.current = true; setPicked([m.id]); }, 450); }}
                   onPointerUp={e => { clearTimeout(hold.current); if (swipeStart.current) { const dx = e.clientX - swipeStart.current.x, dy = e.clientY - swipeStart.current.y; if (Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.25 && !picked.length) { swiped.current = true; setReply(m); setSel(''); } swipeStart.current = null; } }}
