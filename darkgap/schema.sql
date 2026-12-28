@@ -87,3 +87,7 @@ create table if not exists message_views(
   primary key(message_id,user_id)
 );
 create index if not exists message_views_message on message_views(message_id);
+
+
+-- A stable per-user accent color, shared across every group.
+alter table users add column if not exists name_color text not null default (array['#8b5cf6','#2563eb','#dc2626','#059669','#d97706','#db2777','#0891b2','#65a30d'])[floor(random()*8)::int+1];
