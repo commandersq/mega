@@ -317,7 +317,7 @@ export default function Chat({ me }: { me: string }) {
     try {
       const url = await call<string>('gifLink', { file_id });
       setGifs(old => old.map(g => g.file_id === file_id ? { ...g, url } : g));
-    } catch { setGifs(old => old.filter(g => g.file_id !== file_id)); }
+    } catch { /* Keep the saved item; a temporary link failure must not delete it. */ }
   };
   async function sendFiles(files: File[], caption: string) {
     const album = files.length > 1 ? '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16)) : null;
