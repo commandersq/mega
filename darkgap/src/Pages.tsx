@@ -11,7 +11,7 @@ import { ask, copy } from './dialog';
 import { Pencil, Settings, User, MessageCircle, Lock, Bell, BellOff, Database, Folder, Laptop, Camera, ArrowRight, MoreVertical, Search, Share2, Users, Megaphone, UserPlus, Link, Bookmark, Globe } from 'lucide-react';
 
 export type Me = { username: string; display: string | null; bio: string | null; avatar: string | null; hide: boolean; verified: boolean; banner: string | null; birthday: string | null; presence_mode: 'online' | 'offline' | 'dnd' };
-type Props = { page: string; go: (p: string) => void; contacts: { username: string; name: string; pic: ReactNode; open: () => void }[];
+type Props = { userId: string; page: string; go: (p: string) => void; contacts: { username: string; name: string; pic: ReactNode; open: () => void }[];
   light: boolean; toggle: () => void; size: number; setSize: (n: number) => void; password: () => void; logout: () => void; make: (k: string) => void; start: (u: string) => void; join: (id: string) => void };
 
 const decodeVapidKey = (value: string) => {
