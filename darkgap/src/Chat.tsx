@@ -273,10 +273,14 @@ export default function Chat({ me }: { me: string }) {
       }
     } catch (e) {
       if (current.current === chatId) {
-        if (optimisticId) setMsgs(old => old.filter(m => m.id !== optimisticId));
-        else setMsgs(old => old.map(m => m.id === editingId ? { ...m, body: previousText, edited_at: null } : m));
+        setMsgs(old => {
+          const next = editingId
+            ? old.map(m => m.id === editingId ? { ...m, body: previousText, edited_at: null } : m)
+            : old.filter(m => m.id !== optimisticId);
+          void writeSnapshot(me, 'messages', next, chatId);
+          return next;
+        });
         setText(previousText); setReply(previousReply);
-        setMsgs(old => { const next = old.filter(m => m.id !== optimisticId); void writeSnapshot(me, 'messages', next, chatId); return next; });
       }
       fail(e as Error);
     } finally { sendLock.current = false; setSending(false); }
