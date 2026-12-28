@@ -77,3 +77,13 @@ create index if not exists sessions_user_expires on sessions(user_id,expires);
 create index if not exists blocks_blocked_user on blocks(blocked,user_id);
 create index if not exists hidden_user_message on hidden(user_id,message_id);
 create index if not exists messages_chat_created_desc on messages(chat_id,created_at desc);
+
+
+-- A user contributes at most one view to each channel message.
+create table if not exists message_views(
+  message_id uuid not null references messages on delete cascade,
+  user_id uuid not null references users on delete cascade,
+  viewed_at timestamptz not null default now(),
+  primary key(message_id,user_id)
+);
+create index if not exists message_views_message on message_views(message_id);
