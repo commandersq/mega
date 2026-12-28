@@ -20,7 +20,7 @@ import Pages, { UserProfile, pref, presenceLabel } from './Pages';
 import { MessageCircle, Users, Settings, CircleUser, Search, Paperclip, Mic, Square, SendHorizontal, Check, ArrowRight, PenLine, ArrowUp, ChevronDown, ChevronUp, Reply, Copy, Forward, Pin, Trash2, Pencil, CheckCheck, X, Eye } from 'lucide-react';
 
 type Room = { id: string; created_at: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; hide: boolean; i_blocked: boolean; blocked_me: boolean; presence_mode: 'online' | 'offline' | 'dnd'; banner: string | null; online: boolean; bot: boolean; monthly: number | null; denied: string[]; profiles: { username: string; display: string | null; avatar: string | null; name_color: string; bio: string | null; verified: boolean; banned: boolean; hide: boolean; presence_mode: 'online' | 'offline' | 'dnd' } }[] };
-type Msg = { id: string; sender: string; body: string; created_at: string; edited_at: string | null; reply_to: string | null; buttons: [string, string][][] | null; file_id: string | null; album: string | null; size: number | null; duration: number | null; file_name: string | null; reactions: Record<string, string>; forwarded: string | null; view_count?: number };
+type Msg = { id: string; sender: string; body: string; created_at: string; edited_at: string | null; reply_to: string | null; buttons: [string, string][][] | null; file_id: string | null; album: string | null; size: number | null; duration: number | null; file_name: string | null; reactions: Record<string, string>; forwarded: string | null; view_count?: number; client_nonce?: string | null };
 
 const emojis = raw.trim().split(/\s+/);
 
@@ -155,6 +155,21 @@ export default function Chat({ me }: { me: string }) {
       loadRoom(event.chat);
       if (event.messages && event.chat === current.current) loadMsgs();
     };
+    const onNewMessage = (event: { chat: string; message: Msg }) => {
+      if (!event?.chat || !event.message) return;
+      const message = event.message;
+      setRooms(old => old.map(r => r.id === event.chat ? { ...r, last: { body: message.body || message.file_name || 'رسانه', at: message.created_at } } : r));
+      if (event.chat !== current.current) return;
+      setMsgs(old => {
+        const nonceIndex = message.client_nonce ? old.findIndex(m => m.client_nonce === message.client_nonce) : -1;
+        let next: Msg[];
+        if (nonceIndex >= 0) next = old.map((m, i) => i === nonceIndex ? message : m);
+        else if (old.some(m => m.id === message.id)) next = old.map(m => m.id === message.id ? message : m);
+        else next = [...old, message];
+        void writeSnapshot(me, 'messages', next, event.chat);
+        return next;
+      });
+    };
     const onPresence = (event: { userId: string; online: boolean; seen?: string | null }) => {
       if (!event?.userId) return;
       setRooms(old => old.map(r => ({ ...r, members: r.members.map(m => m.user_id !== event.userId ? m : ({
@@ -163,20 +178,20 @@ export default function Chat({ me }: { me: string }) {
         seen: m.hide ? null : event.seen ?? m.seen
       })) })));
     };
-    const wake = () => { if (!document.hidden) { if (!socket.connected) socket.connect(); load(); } };
+    const wake = () => { if (document.hidden) return; if (socket.connected) load(); else socket.connect(); };
     const ready = () => load();
     let connectedTimer = 0;
     const up = () => { setConnectionStatus('connected'); window.clearTimeout(connectedTimer); connectedTimer = window.setTimeout(() => setConnectionStatus('hidden'), 1450); };
     const down = () => { window.clearTimeout(connectedTimer); setConnectionStatus('offline'); };
     const retrying = () => setConnectionStatus('connecting');
     load();
-    socket.on('changed', load).on('room-changed', onRoomChanged).on('presence', onPresence).on('ready', ready).on('connect', up).on('disconnect', down).on('connect_error', retrying);
+    socket.on('changed', load).on('room-changed', onRoomChanged).on('message:new', onNewMessage).on('presence', onPresence).on('ready', ready).on('connect', up).on('disconnect', down).on('connect_error', retrying);
     socket.io.on('reconnect_attempt', retrying);
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
     return () => {
       clearTimeout(timer);
-      socket.off('changed', load).off('room-changed', onRoomChanged).off('presence', onPresence).off('ready', ready).off('connect', up).off('disconnect', down).off('connect_error', retrying);
+      socket.off('changed', load).off('room-changed', onRoomChanged).off('message:new', onNewMessage).off('presence', onPresence).off('ready', ready).off('connect', up).off('disconnect', down).off('connect_error', retrying);
       socket.io.off('reconnect_attempt', retrying);
       window.clearTimeout(connectedTimer);
       document.removeEventListener('visibilitychange', wake);
@@ -241,21 +256,28 @@ export default function Chat({ me }: { me: string }) {
       optimisticId = 'local-' + nonce;
       const optimistic: Msg = { id: optimisticId, sender: me, body, created_at: new Date().toISOString(), edited_at: null,
         reply_to: replyId || null, buttons: null, file_id: null, album: null, size: null, duration: null,
-        file_name: null, reactions: {}, forwarded: null };
+        file_name: null, reactions: {}, forwarded: null, client_nonce: nonce };
       setMsgs(old => [...old, optimistic]);
-      void writeSnapshot(me, 'messages', [...msgs, optimistic], chatId);
+      setMsgs(old => { const next = [...old, optimistic]; void writeSnapshot(me, 'messages', next, chatId); return next; });
     }
     setText(''); setEditing(''); setReply(null); setError('');
     try {
       if (editingId) await call('edit', { id: editingId, body });
-      else await call('send', { chat: chatId, body, reply: replyId, clientNonce: nonce });
-      if (current.current === chatId) void loadMsgs();
+      else {
+        const result = await call<{ sent?: boolean; duplicate?: boolean; message?: Msg | null }>('send', { chat: chatId, body, reply: replyId, clientNonce: nonce });
+        if (result.message && current.current === chatId) setMsgs(old => {
+          const next = old.map(m => m.client_nonce === nonce ? result.message! : m);
+          if (!next.some(m => m.id === result.message!.id)) next.push(result.message!);
+          void writeSnapshot(me, 'messages', next, chatId);
+          return next;
+        });
+      }
     } catch (e) {
       if (current.current === chatId) {
         if (optimisticId) setMsgs(old => old.filter(m => m.id !== optimisticId));
         else setMsgs(old => old.map(m => m.id === editingId ? { ...m, body: previousText, edited_at: null } : m));
         setText(previousText); setReply(previousReply);
-        void writeSnapshot(me, 'messages', msgs.filter(m => m.id !== optimisticId), chatId);
+        setMsgs(old => { const next = old.filter(m => m.id !== optimisticId); void writeSnapshot(me, 'messages', next, chatId); return next; });
       }
       fail(e as Error);
     } finally { sendLock.current = false; setSending(false); }
