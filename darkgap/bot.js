@@ -30,6 +30,45 @@ export async function onText(q, me, chat, text, reply) {
     }
     return [chat];
   }
+  if (botAccount?.username === BOT && value === '/owner') {
+    if (u.username !== OWNER) {
+      await say(q, chat, bot, '⛔ این دستور فقط برای مالک پیام‌رسان فعال است.');
+      return [chat];
+    }
+    const [users, groups, channels, botAccounts] = await Promise.all([
+      q('select id,username from users where not bot order by username'),
+      q("select id,title from chats where kind='group' order by title nulls last,id"),
+      q("select id,title,link from chats where kind='channel' order by title nulls last,id"),
+      q('select id,username from users where bot order by username')
+    ]);
+    const lines = [
+      \`👤 کاربران (\${users.length})\`,
+      ...users.map((x, i) => \`\${i + 1}. @\${x.username} | \${x.id}\`),
+      '',
+      \`👥 گروه‌ها (\${groups.length})\`,
+      ...groups.map((x, i) => \`\${i + 1}. \${x.title || 'بدون نام'} | \${x.id}\`),
+      '',
+      \`📢 کانال‌ها (\${channels.length})\`,
+      ...channels.map((x, i) => \`\${i + 1}. \${x.title || 'بدون نام'}\${x.link ? ' (@' + x.link + ')' : ''} | \${x.id}\`),
+      '',
+      \`🤖 بات‌ها (\${botAccounts.length})\`,
+      ...botAccounts.map((x, i) => \`\${i + 1}. @\${x.username} | \${x.id}\`)
+    ];
+    const chunks = [];
+    let chunk = '';
+    for (const line of lines) {
+      const next = chunk ? chunk + '\n' + line : line;
+      if (next.length > 3500 && chunk) {
+        chunks.push(chunk);
+        chunk = line;
+      } else chunk = next;
+    }
+    if (chunk) chunks.push(chunk);
+    for (let i = 0; i < chunks.length; i++) {
+      await say(q, chat, bot, chunks.length > 1 ? \`فهرست شناسه‌ها (\${i + 1}/\${chunks.length})\n\n\${chunks[i]}\` : chunks[i]);
+    }
+    return [chat];
+  }
   const cast = value.match(/^همگانی[\s:]+([\s\S]+)/);
   if (cast) {
     if (u.username !== OWNER) return [];
