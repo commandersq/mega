@@ -424,15 +424,12 @@ export default function Chat({ me }: { me: string }) {
             verified={profileTarget.profiles.verified} banned={profileTarget.profiles.banned} bot={profileTarget.bot}
             canManagePhotos={false} msgs={[]} blocked={profileTarget.i_blocked} viewerId={me}
             mediaUserId={profileTarget.user_id} close={() => setProfileTarget(null)} />}
-          {info && <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id}
+          {info && (room.kind === 'group' || room.kind === 'channel' ? <Group room={room} me={me} edit={() => setMaker('edit')} profile={setMention} close={() => setInfo(false)} /> : <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id}
             targetUserId={other?.user_id} botUserId={other?.bot ? other.user_id : undefined} name={name(room)} status={status}
             online={other?.online} hide={other?.hide || other?.i_blocked || other?.blocked_me} presenceMode={other?.presence_mode} banner={other?.banner}
             pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio}
             verified={other?.profiles.verified} banned={other?.profiles.banned} bot={other?.bot}
-            canManagePhotos={!!room && (room.kind === 'group' || room.kind === 'channel') && room.members.some(m => m.user_id === me && m.role === 'owner')}
-            msgs={msgs} blocked={other?.i_blocked} viewerId={me} mediaUserId={other?.user_id} close={() => setInfo(false)}>
-            {room.kind === 'group' || room.kind === 'channel' ? <Group room={room} me={me} edit={() => setMaker('edit')} profile={setMention} /> : null}
-          </UserProfile>}
+            canManagePhotos={false} msgs={msgs} blocked={other?.i_blocked} viewerId={me} mediaUserId={other?.user_id} close={() => setInfo(false)} />)}
           {room.pinned && <div className="pinned">
             <button onClick={() => document.getElementById('m' + room.pinned)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}><Pin size={16} /><span dir="auto">{room.pinned_body}</span></button>
             {!channelReadOnly && <button aria-label={tr('برداشتن سنجاق')} onClick={() => act('pin', { id: room.pinned })}>✕</button>}
