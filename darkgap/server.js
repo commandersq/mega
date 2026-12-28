@@ -137,7 +137,7 @@ const notify = async (chat, sender = null, isMessage = false, preview = '', mess
   const members = await q(`select m.user_id from members m
     where m.chat_id=$1 and exists(select 1 from sessions s where s.user_id=m.user_id and s.expires>now())`, [chat]);
   let senderName = 'پیام';
-  if (isMessage && sender) {
+  if (push && isMessage && sender) {
     const [profile] = await q("select coalesce(nullif(display,''),username) as name from users where id=$1", [sender]);
     senderName = profile?.name || senderName;
   }
@@ -620,11 +620,15 @@ const api = {
       const [existing] = await q('select * from messages where sender=$1 and client_nonce=$2', [me, a.clientNonce]);
       return { duplicate:true, message:existing || null };
     }
-    for (const c of await onText(q, me, a.chat, body, a.reply)) await notify(c);
+    void onText(q, me, a.chat, body, a.reply)
+      .then(chats => Promise.all(chats.map(chat => notify(chat, null, true, '', null, false))))
+      .catch(error => console.error('Bot text processing failed:', error?.message || error));
     return { sent:true, message };
   },
   async botAction(me, { id, action }) {
-    for (const c of await onButton(q, me, id, String(action))) await notify(c);
+    void onButton(q, me, id, String(action))
+      .then(chats => Promise.all(chats.map(chat => notify(chat, null, true, '', null, false))))
+      .catch(error => console.error('Bot button processing failed:', error?.message || error));
   },
   isOwner: async me => (await q('select 1 from users where id=$1 and username=$2', [me, 'commander04'])).length > 0,
   async adminUser(me, { user, action }) {
