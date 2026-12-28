@@ -226,17 +226,38 @@ export default function Chat({ me }: { me: string }) {
   }
   async function send(e: FormEvent) {
     e.preventDefault();
-    const body = text.trim();
-    if (!body || sendLock.current || sending || !active) return;
+    const body = text.trim(), chatId = active, replyId = reply?.id;
+    if (!body || sendLock.current || sending || !chatId) return;
     if (blockState?.iBlocked || blockState?.blockedMe) return;
     sendLock.current = true;
     setSending(true);
+    const previousText = text, previousReply = reply, editingId = editing;
+    const nonce = crypto.randomUUID();
+    let optimisticId = '';
+    if (editingId) {
+      setMsgs(old => old.map(m => m.id === editingId ? { ...m, body, edited_at: new Date().toISOString() } : m));
+    } else {
+      optimisticId = 'local-' + nonce;
+      const optimistic: Msg = { id: optimisticId, sender: me, body, created_at: new Date().toISOString(), edited_at: null,
+        reply_to: replyId || null, buttons: null, file_id: null, album: null, size: null, duration: null,
+        file_name: null, reactions: {}, forwarded: null };
+      setMsgs(old => [...old, optimistic]);
+      void writeSnapshot(me, 'messages', [...msgs, optimistic], chatId);
+    }
+    setText(''); setEditing(''); setReply(null); setError('');
     try {
-      if (editing) await call('edit', { id: editing, body });
-      else await call('send', { chat: active, body, reply: reply?.id, clientNonce: crypto.randomUUID() });
-      setText(''); setEditing(''); setReply(null); setError('');
-    } catch (e) { fail(e as Error); }
-    finally { sendLock.current = false; setSending(false); }
+      if (editingId) await call('edit', { id: editingId, body });
+      else await call('send', { chat: chatId, body, reply: replyId, clientNonce: nonce });
+      if (current.current === chatId) void loadMsgs();
+    } catch (e) {
+      if (current.current === chatId) {
+        if (optimisticId) setMsgs(old => old.filter(m => m.id !== optimisticId));
+        else setMsgs(old => old.map(m => m.id === editingId ? { ...m, body: previousText, edited_at: null } : m));
+        setText(previousText); setReply(previousReply);
+        void writeSnapshot(me, 'messages', msgs.filter(m => m.id !== optimisticId), chatId);
+      }
+      fail(e as Error);
+    } finally { sendLock.current = false; setSending(false); }
   }
   const remove = (m: Msg, all: boolean) => call('remove', { id: m.id, all }).then(() => loadMsgs(), fail);
   async function openGifPicker() {
@@ -398,7 +419,7 @@ export default function Chat({ me }: { me: string }) {
             pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio}
             verified={other?.profiles.verified} banned={other?.profiles.banned} bot={other?.bot}
             canManagePhotos={!!room && (room.kind === 'group' || room.kind === 'channel') && room.members.some(m => m.user_id === me && m.role === 'owner')}
-            msgs={msgs} blocked={other?.i_blocked} close={() => setInfo(false)}>
+            msgs={msgs} blocked={other?.i_blocked} viewerId={me} mediaUserId={other?.user_id} close={() => setInfo(false)}>
             {room.kind === 'group' || room.kind === 'channel' ? <Group room={room} me={me} edit={() => setMaker('edit')} profile={setMention} /> : null}
           </UserProfile>}
           {room.pinned && <div className="pinned">
