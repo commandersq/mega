@@ -391,7 +391,7 @@ export default function Chat({ me }: { me: string }) {
       </aside>
       {maker && <Editor kind={maker === 'edit' ? room!.kind as 'group' : maker} chat={maker === 'edit' ? room!.id : undefined} init={maker === 'edit' ? room : undefined} close={() => setMaker('')}
         done={async id => { setMaker(''); setPage('chats'); await loadRooms(); setActive(id); }} />}
-      {mention && <Found find={find} name={mention} close={() => setMention('')} message={u => { setPage('chats'); open([u]); }}
+      {mention && <Found viewerId={me} find={find} name={mention} close={() => setMention('')} message={u => { setPage('chats'); open([u]); }}
         enter={(id, member) => { setPage('chats'); if (member) setActive(id); else go('join', { code: id }); }} />}
       <Permissions />
       {attach && <Attach close={() => setAttach(false)} send={sendFiles} />}
