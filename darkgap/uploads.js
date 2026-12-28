@@ -1,5 +1,5 @@
 import express from 'express';
-import { randomBytes } from 'crypto';
+import { randomBytes, createHash } from 'crypto';
 import { unlink, stat, readdir, readFile } from 'fs/promises';
 import { resolve, extname } from 'path';
 import { MAX_FILE, QUOTA, CHUNK, received, writeChunk } from './storage.js';
@@ -33,9 +33,9 @@ export function setup(app, q, hash) {
     if (!f) return res.status(404).json({ error: 'not found' });
     try {
       const offset = await writeChunk(path(f.id), Number(req.query.offset), req.body, Number(req.query.crc), f.size);
-      if (offset === f.size && /\\.gif$/i.test(f.name)) {
+      if (offset === f.size && /\.gif$/i.test(f.name)) {
         const bytes = await readFile(path(f.id));
-        const digest = hash(bytes);
+        const digest = createHash('sha256').update(bytes).digest('hex');
         await q('insert into file_blobs(file_id,data,sha256) values($1,$2,$3) on conflict(file_id) do update set data=excluded.data,sha256=excluded.sha256', [f.id, bytes, digest]);
       }
       await q('update files set touched=now(), done=$2 where id=$1', [f.id, offset === f.size]);
@@ -94,6 +94,6 @@ export async function backfill(q) {
   for (const f of legacy) {
     const bytes = await readFile(path(f.id)).catch(() => null);
     if (!bytes?.length) continue;
-    await q('insert into file_blobs(file_id,data,sha256) values($1,$2,$3) on conflict(file_id) do nothing', [f.id, bytes, hash(bytes)]);
+    await q('insert into file_blobs(file_id,data,sha256) values($1,$2,$3) on conflict(file_id) do nothing', [f.id, bytes, createHash('sha256').update(bytes).digest('hex')]);
   }
 }
