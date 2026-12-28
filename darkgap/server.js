@@ -365,8 +365,9 @@ const api = {
         and not exists(select 1 from hidden where user_id=$2 and message_id=messages.id)
       order by created_at desc limit 200`, [dm.id, me])).reverse();
   },
-  async myGifs(me) {
-    return q('select file_id,file_name from saved_gifs where owner=$1 order by created_at desc', [me]);
+  async myGifs(me, a, s) {
+    const saved = await q('select file_id,file_name from saved_gifs where owner=$1 order by created_at desc', [me]);
+    return saved.map(g => ({ ...g, url: linkGif(me, g.file_id, s.data.token) }));
   },
   async saveGif(me, { id }) {
     const [m] = await q('select chat_id,file_id,file_name from messages where id=$1 and file_id is not null', [id]);
