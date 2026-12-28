@@ -133,7 +133,7 @@ const pushToUser = async (userId, payload) => {
     }
   }));
 };
-const notify = async (chat, sender = null, isMessage = false, preview = '') => {
+const notify = async (chat, sender = null, isMessage = false, preview = '', messageId = null) => {
   const members = await q(`select m.user_id from members m
     where m.chat_id=$1 and exists(select 1 from sessions s where s.user_id=m.user_id and s.expires>now())`, [chat]);
   let senderName = 'پیام';
@@ -156,8 +156,10 @@ const notify = async (chat, sender = null, isMessage = false, preview = '') => {
     data: { chatId: String(chat) },
     actions: [{ action: 'read', title: 'علامت‌گذاری به‌عنوان خوانده' }]
   };
+  const [liveMessage] = messageId ? await q('select * from messages where id=$1 and chat_id=$2', [messageId, chat]) : [];
   for (const member of members) {
-    io.to(member.user_id).emit('room-changed', { chat: String(chat), messages: !!isMessage });
+    io.to(member.user_id).emit('room-changed', { chat: String(chat), messages: !!isMessage && !liveMessage });
+    if (liveMessage) io.to(member.user_id).emit('message:new', { chat: String(chat), message: liveMessage });
     if (isMessage && member.user_id !== sender) {
       // External Push providers must never delay the message acknowledgement.
       void pushToUser(member.user_id, payload).catch(error =>
@@ -178,11 +180,12 @@ const add = async (me, a, file, clientNonce = null) => {
     on conflict(sender,client_nonce) where client_nonce is not null do nothing
     returning id`,
     [a.chat, me, a.body, a.reply || null, file, file ? a.name : null, a.album || null, a.size ?? null, a.duration ?? null, clientNonce]);
-  if (!inserted) return false;
+  if (!inserted) return null;
   await q('update members set closed=false where chat_id=$1', [a.chat]);
-  void notify(a.chat, me, true, a.body).catch(error =>
+  const [message] = await q('select * from messages where id=$1', [inserted.id]);
+  void notify(a.chat, me, true, a.body, inserted.id).catch(error =>
     console.error('Message notification failed:', error?.message || error));
-  return true;
+  return message;
 };
 
 const IMAGE_EXT = /\.(png|jpe?g|jfif|webp|bmp|tiff?|tif|avif|heic|heif|gif|ico|ppm|pgm|pbm|pnm)$/i;
@@ -612,10 +615,13 @@ const api = {
   async send(me, a) {
     const body = String(a.body || '').trim();
     if (!body || body.length > 4000) throw new Bad('متن پیام باید بین ۱ تا ۴۰۰۰ نویسه باشد');
-    const inserted = await add(me, { chat:a.chat, body, reply:a.reply }, null, a.clientNonce || null);
-    if (!inserted) return { duplicate:true };
+    const message = await add(me, { chat:a.chat, body, reply:a.reply }, null, a.clientNonce || null);
+    if (!message) {
+      const [existing] = await q('select * from messages where sender=$1 and client_nonce=$2', [me, a.clientNonce]);
+      return { duplicate:true, message:existing || null };
+    }
     for (const c of await onText(q, me, a.chat, body, a.reply)) await notify(c);
-    return { sent:true };
+    return { sent:true, message };
   },
   async botAction(me, { id, action }) {
     for (const c of await onButton(q, me, id, String(action))) await notify(c);
