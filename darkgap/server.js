@@ -108,6 +108,7 @@ const canPost = async (chat, me) => {
   if (r.kind === 'dm' && (await q('select 1 from blocks b join members m on m.chat_id=$1 and m.user_id<>$2 where (b.user_id=$2 and b.blocked=m.user_id) or (b.blocked=$2 and b.user_id=m.user_id)', [chat, me])).length) throw new Bad('ارسال پیام برای شما بسته است');
   if (r.kind === 'channel' && r.role === 'member') throw new Bad('فقط مدیر کانال');
   if (r.kind === 'group' && r.role === 'member' && (r.locked || r.muted)) throw new Bad('ارسال پیام برای شما بسته است');
+  if ((r.kind === 'group' || r.kind === 'channel') && r.role === 'admin' && !can(r, 'send_message')) throw new Bad('اجازه ارسال پیام ندارید');
 };
 const can = (r, perm) => r.role === 'owner' || (r.role === 'admin' && !r.denied.includes(perm));
 const need = (r, perm) => { if (!can(r, perm)) throw new Bad('مجاز نیست'); };
