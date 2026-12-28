@@ -5,6 +5,7 @@ import { Badge, bots } from './Badge';
 import { tr, lang } from './i18n';
 import { FormEvent, useEffect, useState, ReactNode } from 'react';
 import { call } from './api';
+import { readSnapshot, writeSnapshot } from './storage';
 import Attachment from './File';
 import { ask, copy } from './dialog';
 import { Pencil, Settings, User, MessageCircle, Lock, Bell, BellOff, Database, Folder, Laptop, Camera, ArrowRight, MoreVertical, Search, Share2, Users, Megaphone, UserPlus, Link, Bookmark, Globe } from 'lucide-react';
@@ -210,12 +211,51 @@ export default function Pages(p: Props) {
     }
   }, [sub, me?.birthday]);
 
-  useEffect(() => { if (p.page === 'contacts') call('publics').then(setPublics, () => {}); }, [p.page]);
+  useEffect(() => { if (p.page === 'contacts') {
+    let live = true;
+    void readSnapshot<typeof publics>(p.userId, 'publics').then(cached => { if (live && cached) setPublics(cached); });
+    call<typeof publics>('publics', {}, 9000).then(data => { if (!live) return; setPublics(data); void writeSnapshot(p.userId, 'publics', data); }, () => {});
+    return () => { live = false; };
+  } }, [p.page, p.userId]);
   const fail = (e: Error) => setError(e.message);
-  const load = () => call<Me>('me').then(setMe, fail);
-  useEffect(() => { load(); call<number>('devices').then(setDevices, fail); call<typeof files>('storage').then(setFiles, fail); }, []);
-  useEffect(() => setSub(''), [p.page]);
-  const save = (data: Partial<Me>) => call('profile', { ...me, ...data }).then(() => { setError(''); load(); }, fail);
+  const load = async () => {
+    const cached = await readSnapshot<Me>(p.userId, 'profile');
+    if (cached) setMe(old => old || cached);
+    try {
+      const fresh = await call<Me>('me', {}, 9000);
+      setMe(fresh);
+      void writeSnapshot(p.userId, 'profile', fresh);
+      setError('');
+    } catch (e) { if (!cached) fail(e as Error); }
+  };
+  useEffect(() => { let live = true; void (async () => {
+    const cached = await readSnapshot<Me>(p.userId, 'profile');
+    if (live && cached) setMe(cached);
+    try {
+      const fresh = await call<Me>('me', {}, 9000);
+      if (live) { setMe(fresh); void writeSnapshot(p.userId, 'profile', fresh); }
+    } catch (e) { if (live && !cached) fail(e as Error); }
+  })(); return () => { live = false; }; }, [p.userId]);
+  useEffect(() => { setSub(''); }, [p.page]);
+  useEffect(() => {
+    if (p.page !== 'settings') return;
+    let live = true;
+    void readSnapshot<number>(p.userId, 'devices').then(value => { if (live && value !== null) setDevices(value); });
+    call<number>('devices', {}, 9000).then(value => { if (live) { setDevices(value); void writeSnapshot(p.userId, 'devices', value); } }, () => {});
+    return () => { live = false; };
+  }, [p.page, p.userId]);
+  useEffect(() => {
+    if (sub !== 'data') return;
+    let live = true;
+    void readSnapshot<typeof files>(p.userId, 'storage').then(value => { if (live && value) setFiles(value); });
+    call<typeof files>('storage', {}, 9000).then(value => { if (live) { setFiles(value); void writeSnapshot(p.userId, 'storage', value); } }, () => {});
+    return () => { live = false; };
+  }, [sub, p.userId]);
+  const save = (data: Partial<Me>) => {
+    const updated = me ? { ...me, ...data } : null;
+    if (updated) { setMe(updated); void writeSnapshot(p.userId, 'profile', updated); }
+    return call('profile', { ...me, ...data }, 12000).then(() => { setError(''); return load(); }, fail);
+  };
   const toggle = (k: string, v = 'off') => { flip(k, v); refresh(n => n + 1); };
   const togglePush = async () => {
     try {
