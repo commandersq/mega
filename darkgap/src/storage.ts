@@ -14,8 +14,8 @@ export async function readSnapshot<T>(user: string, kind: string, id = ''): Prom
     const db = await openDb();
     return await new Promise((resolve, reject) => {
       const request = db.transaction(STORE, 'readonly').objectStore(STORE).get([user, kind, id].join(':'));
-      request.onsuccess = () => resolve((request.result as T) ?? null);
-      request.onerror = () => reject(request.error);
+      request.onsuccess = () => { resolve((request.result as T) ?? null); db.close(); };
+      request.onerror = () => { reject(request.error); db.close(); };
       db.onversionchange = () => db.close();
     });
   } catch { return null; }
