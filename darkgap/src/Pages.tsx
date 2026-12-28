@@ -3,7 +3,7 @@ import Devices from './Devices';
 import Photos from './Photos';
 import { Badge, bots } from './Badge';
 import { tr, lang } from './i18n';
-import { FormEvent, useEffect, useState, ReactNode } from 'react';
+import { FormEvent, useEffect, useState, useRef, ReactNode } from 'react';
 import { call } from './api';
 import { readSnapshot, writeSnapshot } from './storage';
 import Attachment from './File';
