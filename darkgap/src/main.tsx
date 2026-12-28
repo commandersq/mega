@@ -115,9 +115,9 @@ function App() {
     socket.on('me', (id: string) => { rememberUser(id); setMe(id); setCheckingSession(false); });
     socket.on('disconnect', reason => { if (reason === 'io server disconnect') socket.connect(); });
     socket.on('connect_error', e => {
-      if (e.message === 'unauthorized') localStorage.removeItem('dg');
+      if (e.message === 'unauthorized') { localStorage.removeItem('dg'); localStorage.removeItem('payam:last-user'); setMe(''); }
+      else if (localStorage.getItem('dg') && rememberedUser()) setMe(rememberedUser());
       setCheckingSession(false);
-      if (e.message === 'unauthorized') setMe('');
     });
     if (localStorage.getItem('dg')) socket.connect();
     return () => { socket.off(); };
