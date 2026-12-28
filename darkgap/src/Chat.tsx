@@ -257,7 +257,6 @@ export default function Chat({ me }: { me: string }) {
       const optimistic: Msg = { id: optimisticId, sender: me, body, created_at: new Date().toISOString(), edited_at: null,
         reply_to: replyId || null, buttons: null, file_id: null, album: null, size: null, duration: null,
         file_name: null, reactions: {}, forwarded: null, client_nonce: nonce };
-      setMsgs(old => [...old, optimistic]);
       setMsgs(old => { const next = [...old, optimistic]; void writeSnapshot(me, 'messages', next, chatId); return next; });
     }
     setText(''); setEditing(''); setReply(null); setError('');
