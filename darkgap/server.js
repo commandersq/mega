@@ -399,8 +399,6 @@ const api = {
   },
   async gifLink(me, { file_id }, s) {
     if (!(await q('select 1 from saved_gifs where owner=$1 and file_id=$2', [me,file_id])).length) throw new Bad('این گیف در فهرست شما نیست');
-    const [stored] = await q('select 1 from file_blobs where file_id=$1', [file_id]);
-    if (!stored) throw new Bad('فایل اصلی این گیف در فضای ذخیره‌سازی پیدا نشد');
     return linkGif(me, file_id, s.data.token);
   },
   async deleteSavedGif(me, { file_id }) {
