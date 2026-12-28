@@ -30,7 +30,7 @@ export default function Group({ room, me, edit, profile, close }: { room: Room; 
   const load = () => call<{ id: string; username: string }[]>('banned', { chat: room.id }).then(setBanned, e => setError(e.message));
   useEffect(() => { setBanned(null); setMenu(''); setTab('members'); setSearch(''); setNotifications(!localStorage.getItem('muted')?.split(',').filter(Boolean).includes(room.id)); }, [room.id]);
   const toggleNotifications = () => { const muted = localStorage.getItem('muted')?.split(',').filter(Boolean) || []; const next = muted.includes(room.id) ? muted.filter(id => id !== room.id) : [...muted, room.id]; localStorage.setItem('muted', next.join(',')); setNotifications(!next.includes(room.id)); };
-  const item = (label: string, action: string, user: string) => <button onClick={async () => { setSelected(null); await act('moderate', { user, action }); }}>{tr(label)}</button>;
+  const runModeration = async (action: string, user: string) => { setSelected(null); await act('moderate', { user, action }); };
   const saveAccess = async () => { if (!access) return; setSaving(true); try { for (const [key] of perms) { const wasDenied = access.denied.includes(key), nowDenied = draftDenied.includes(key); if (wasDenied !== nowDenied) await call('setPerm', { chat: room.id, user: access.user_id, perm: key, on: !nowDenied }); } await call('adminTitle', { chat: room.id, user: access.user_id, title: nick }); setAccess(null); setSelected(null); setError(''); } catch (e: any) { setError(e.message || 'خطا'); } finally { setSaving(false); } };
   const filtered = useMemo(() => room.members.filter(m => (m.profiles.display || m.profiles.username).toLowerCase().includes(search.toLowerCase())), [room.members, search]);
   const admins = room.members.filter(m => m.role !== 'member');
@@ -53,9 +53,9 @@ export default function Group({ room, me, edit, profile, close }: { room: Room; 
   if (selected) return <div className="group-member-actions-backdrop" onClick={() => setSelected(null)}><div className="group-member-actions" onClick={e => e.stopPropagation()}>
     <button onClick={() => { setProfileCard(selected); setSelected(null); }}><UserRound size={20}/>{tr('مشاهده پروفایل')}</button>
     {selected.role === 'admin' && owner && <button onClick={() => { setNick(selected.custom_title || ''); setDraftDenied([...selected.denied]); setAccess(selected); setSelected(null); }}><Pencil size={20}/>{tr('ویرایش دسترسی')}</button>}
-    {selected.role === 'member' && owner && <button onClick={() => item('ادمین کردن','admin',selected.user_id)}><UserPlus size={20}/>{tr('افزودن به مدیران')}</button>}
-    {selected.role === 'admin' && owner && <button onClick={() => item('حذف از مدیران','unadmin',selected.user_id)}><UserMinus size={20}/>{tr('حذف از مدیران گروه')}</button>}
-    {selected.role !== 'owner' && canKick && (owner || selected.role === 'member') && <button className="danger" onClick={() => item('حذف از گروه','kick',selected.user_id)}><Trash2 size={20}/>{tr('حذف از گروه')}</button>}
+    {selected.role === 'member' && owner && <button onClick={() => void runModeration('admin',selected.user_id)}><UserPlus size={20}/>{tr('افزودن به مدیران')}</button>}
+    {selected.role === 'admin' && owner && <button onClick={() => void runModeration('unadmin',selected.user_id)}><UserMinus size={20}/>{tr('حذف از مدیران گروه')}</button>}
+    {selected.role !== 'owner' && canKick && (owner || selected.role === 'member') && <button className="danger" onClick={() => void runModeration('kick',selected.user_id)}><Trash2 size={20}/>{tr('حذف از گروه')}</button>}
   </div></div>;
   if (profileCard) return <div className="group-member-actions-backdrop" onClick={() => setProfileCard(null)}><div className="group-member-profile-card" onClick={e => e.stopPropagation()}>
     <button className="group-member-profile-close" onClick={() => setProfileCard(null)}>×</button>
