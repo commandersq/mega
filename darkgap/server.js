@@ -510,7 +510,7 @@ const api = {
     const perm = { kick: 'kick', ban: 'ban', unban: 'ban', mute: 'mute', unmute: 'mute' }[action];
     if (perm) need(r, perm);
     const v = [chat, user];
-    if (action === 'admin' || action === 'unadmin') await q('update members set role=$3, muted=false, denied=\'{}\' where chat_id=$1 and user_id=$2', [...v, action === 'admin' ? 'admin' : 'member']);
+    if (action === 'admin' || action === 'unadmin') await q('update members set role=$3, muted=false, denied=\'{}\', custom_title=case when $3=\'member\' then null else custom_title end where chat_id=$1 and user_id=$2', [...v, action === 'admin' ? 'admin' : 'member']);
     else if (action === 'mute' || action === 'unmute') await q('update members set muted=$3 where chat_id=$1 and user_id=$2', [...v, action === 'mute']);
     else if (action === 'unban') await q('delete from bans where chat_id=$1 and user_id=$2', v);
     else if (action === 'kick' || action === 'ban') {
