@@ -50,6 +50,10 @@ create table if not exists support(message_id uuid primary key references messag
 create table if not exists blocks(user_id uuid references users on delete cascade, blocked uuid references users on delete cascade, primary key(user_id,blocked));
 create table if not exists saved_gifs(owner uuid not null references users on delete cascade, file_id uuid not null references files on delete cascade, file_name text not null, created_at timestamptz not null default now(), primary key(owner,file_id));
 
+-- Durable GIF bytes live in PostgreSQL, not the ephemeral app filesystem.
+create table if not exists file_blobs(file_id uuid primary key references files(id) on delete cascade, data bytea not null, sha256 text not null, created_at timestamptz not null default now());
+create index if not exists file_blobs_created on file_blobs(created_at);
+
 create table if not exists push_subscriptions(
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references users on delete cascade,
