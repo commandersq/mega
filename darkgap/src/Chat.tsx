@@ -433,7 +433,7 @@ export default function Chat({ me }: { me: string }) {
           <Player key={'p' + room.id} chat={room.id} />
           <div className="list" key={room.id} onClick={() => setSel('')}>
             {shown.map((m, i) => m.album && shown[i - 1]?.album === m.album ? null : (
-              <div className="line" key={m.id} id={'m' + m.id} onClick={e => { if (e.target === e.currentTarget) { e.stopPropagation(); setPos(e.clientY); setAll(false); setSel(m.id); } }}>
+              <div className={room.kind === 'group' ? 'line group-line' : 'line'} key={m.id} id={'m' + m.id} onClick={e => { if (e.target === e.currentTarget) { e.stopPropagation(); setPos(e.clientY); setAll(false); setSel(m.id); } }}>
                 {(!i || day(shown[i - 1].created_at) !== day(m.created_at)) && <div className="day">{day(m.created_at)}</div>}
                 {room.kind === 'group' && m.sender !== me && (() => { const member = room.members.find(x => x.user_id === m.sender); return member ? (member.profiles.avatar ? <img className="group-avatar" src={member.profiles.avatar} alt="" /> : <i className="group-avatar" style={{ background: member.profiles.name_color }}>{member.profiles.username[0]?.toUpperCase()}</i>) : null; })()}
                 <article className={m.sender === me ? 'mine' : ''} onClick={e => { if (swiped.current) { swiped.current = false; e.stopPropagation(); return; } e.stopPropagation(); setPos(e.clientY); setAll(false); setSel(m.id); }}
