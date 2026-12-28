@@ -54,6 +54,8 @@ export default function Chat({ me }: { me: string }) {
   const [gifOpen, setGifOpen] = useState(false);
   const [gifs, setGifs] = useState<{ file_id: string; file_name: string; url: string }[]>([]);
   const [gifLoading, setGifLoading] = useState(false);
+  const [gifMenuId, setGifMenuId] = useState('');
+  const gifHold = useRef(0), gifHeld = useRef(false);
   const [picked, setPicked] = useState<string[]>([]);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
@@ -301,9 +303,22 @@ export default function Chat({ me }: { me: string }) {
     } catch (e) { fail(e as Error); }
   }
   async function sendSavedGif(file_id: string) {
-    try { await call('sendGif', { chat: active, file_id }); setGifOpen(false); await loadMsgs(); }
+    try { await call('sendGif', { chat: active, file_id }); setGifMenuId(''); setGifOpen(false); await loadMsgs(); }
     catch (e) { fail(e as Error); }
   }
+  async function deleteSavedGif(file_id: string) {
+    try {
+      await call('deleteSavedGif', { file_id });
+      setGifs(old => old.filter(g => g.file_id !== file_id));
+      setGifMenuId('');
+    } catch (e) { fail(e as Error); }
+  }
+  const gifImageError = async (file_id: string) => {
+    try {
+      const url = await call<string>('gifLink', { file_id });
+      setGifs(old => old.map(g => g.file_id === file_id ? { ...g, url } : g));
+    } catch { setGifs(old => old.filter(g => g.file_id !== file_id)); }
+  };
   async function sendFiles(files: File[], caption: string) {
     const album = files.length > 1 ? '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16)) : null;
     cancel.current = false;
@@ -423,7 +438,18 @@ export default function Chat({ me }: { me: string }) {
       {attach && <Attach close={() => setAttach(false)} send={sendFiles} />}
       {gifOpen && <div className="veil" onClick={() => setGifOpen(false)}><div className="gif-sheet" onClick={e => e.stopPropagation()}>
         <header><b>{tr('گیف‌های من')}</b><button className="icon" aria-label={tr('بستن')} onClick={() => setGifOpen(false)}><X /></button></header>
-        {gifLoading ? <p className="note">{tr('در حال بارگذاری…')}</p> : gifs.length ? <div className="gif-grid">{gifs.map(g => <button key={g.file_id} onClick={() => sendSavedGif(g.file_id)}><img src={g.url} alt={g.file_name} /></button>)}</div> : <p className="note">{tr('هنوز گیفی ذخیره نکرده‌اید')}</p>}
+        {gifLoading ? <p className="note">{tr('در حال بارگذاری…')}</p> : gifs.length ? <div className="gif-grid">{gifs.map(g => <div className="gif-tile" key={g.file_id}>
+          <button className="gif-preview" onClick={() => { if (gifHeld.current) { gifHeld.current = false; return; } void sendSavedGif(g.file_id); }}
+            onPointerDown={() => { gifHeld.current = false; clearTimeout(gifHold.current); gifHold.current = window.setTimeout(() => { gifHeld.current = true; setGifMenuId(g.file_id); }, 500); }}
+            onPointerUp={() => clearTimeout(gifHold.current)} onPointerLeave={() => clearTimeout(gifHold.current)} onPointerCancel={() => clearTimeout(gifHold.current)}
+            onContextMenu={e => { e.preventDefault(); clearTimeout(gifHold.current); setGifMenuId(g.file_id); }}>
+            <img src={g.url} alt={g.file_name} onError={() => void gifImageError(g.file_id)} />
+          </button>
+          {gifMenuId === g.file_id && <div className="gif-context">
+            <button onClick={() => void sendSavedGif(g.file_id)}><SendHorizontal size={17} />{tr('ارسال')}</button>
+            <button className="danger" onClick={() => void deleteSavedGif(g.file_id)}><Trash2 size={17} />{tr('حذف')}</button>
+          </div>}
+        </div>)}</div> : <p className="note">{tr('هنوز گیفی ذخیره نکرده‌اید')}</p>}
         <button className="primary gif-add" onClick={addNewGif}>{tr('افزودن گیف جدید')}</button>
       </div></div>}
       {connectionStatus !== 'hidden' && <div className={'connection-status' + (connectionStatus === 'connected' ? ' connected' : '')} role="status"><MessageCircle size={17} />{connectionStatus === 'connected' ? tr('متصل') : connectionStatus === 'offline' ? tr('اتصال برقرار نشد') : tr('در حال اتصال…')}</div>}
