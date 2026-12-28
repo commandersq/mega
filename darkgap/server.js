@@ -134,10 +134,19 @@ const pushToUser = async (userId, payload) => {
   }));
 };
 const notify = async (chat, sender = null, isMessage = false, preview = '', messageId = null, push = isMessage) => {
-  const members = await q(`select m.user_id from members m
-    where m.chat_id=$1 and exists(select 1 from sessions s where s.user_id=m.user_id and s.expires>now())`, [chat]);
+  const [members, liveRows] = await Promise.all([
+    q(`select m.user_id from members m
+      where m.chat_id=$1 and exists(select 1 from sessions s where s.user_id=m.user_id and s.expires>now())`, [chat]),
+    messageId ? q('select * from messages where id=$1 and chat_id=$2', [messageId, chat]) : Promise.resolve([])
+  ]);
+  const liveMessage = liveRows[0] || null;
+  for (const member of members) {
+    if (liveMessage) io.to(member.user_id).emit('message:new', { chat: String(chat), message: liveMessage });
+    else io.to(member.user_id).emit('room-changed', { chat: String(chat), messages: !!isMessage });
+  }
+  if (!push || !isMessage) return;
   let senderName = 'پیام';
-  if (push && isMessage && sender) {
+  if (sender) {
     const [profile] = await q("select coalesce(nullif(display,''),username) as name from users where id=$1", [sender]);
     senderName = profile?.name || senderName;
   }
@@ -156,15 +165,9 @@ const notify = async (chat, sender = null, isMessage = false, preview = '', mess
     data: { chatId: String(chat) },
     actions: [{ action: 'read', title: 'علامت‌گذاری به‌عنوان خوانده' }]
   };
-  const [liveMessage] = messageId ? await q('select * from messages where id=$1 and chat_id=$2', [messageId, chat]) : [];
-  for (const member of members) {
-    if (liveMessage) io.to(member.user_id).emit('message:new', { chat: String(chat), message: liveMessage });
-    else io.to(member.user_id).emit('room-changed', { chat: String(chat), messages: !!isMessage });
-    if (push && isMessage && member.user_id !== sender) {
-      // External Push providers must never delay the message acknowledgement.
-      void pushToUser(member.user_id, payload).catch(error =>
-        console.error('Web Push delivery failed:', error?.message || error));
-    }
+  for (const member of members) if (member.user_id !== sender) {
+    void pushToUser(member.user_id, payload).catch(error =>
+      console.error('Web Push delivery failed:', error?.message || error));
   }
 };
 const join = (c, u, r = 'member') => q('insert into members(chat_id,user_id,role) values($1,$2,$3) on conflict(chat_id,user_id) do nothing', [c, u, r]);
