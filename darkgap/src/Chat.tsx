@@ -17,10 +17,10 @@ import { askDelete } from './dialog';
 import Group from './Group';
 import Attachment from './File';
 import Pages, { UserProfile, pref, presenceLabel } from './Pages';
-import { MessageCircle, Users, Settings, CircleUser, Search, Paperclip, Mic, Square, SendHorizontal, Check, ArrowRight, PenLine, ArrowUp, ChevronDown, ChevronUp, Reply, Copy, Forward, Pin, Trash2, Pencil, CheckCheck, X } from 'lucide-react';
+import { MessageCircle, Users, Settings, CircleUser, Search, Paperclip, Mic, Square, SendHorizontal, Check, ArrowRight, PenLine, ArrowUp, ChevronDown, ChevronUp, Reply, Copy, Forward, Pin, Trash2, Pencil, CheckCheck, X, Eye } from 'lucide-react';
 
 type Room = { id: string; created_at: string; pinned: string | null; pinned_body: string | null; about: string | null; avatar: string | null; public: boolean; link: string | null; count: number; locked: boolean; archived: boolean; closed: boolean; last: { body: string; at: string } | null; unread: number; kind: string; title: string | null; members: { user_id: string; role: string; muted: boolean; read_at: string; seen: string | null; hide: boolean; i_blocked: boolean; blocked_me: boolean; presence_mode: 'online' | 'offline' | 'dnd'; banner: string | null; online: boolean; bot: boolean; monthly: number | null; denied: string[]; profiles: { username: string; display: string | null; avatar: string | null; bio: string | null; verified: boolean; banned: boolean; hide: boolean; presence_mode: 'online' | 'offline' | 'dnd' } }[] };
-type Msg = { id: string; sender: string; body: string; created_at: string; edited_at: string | null; reply_to: string | null; buttons: [string, string][][] | null; file_id: string | null; album: string | null; size: number | null; duration: number | null; file_name: string | null; reactions: Record<string, string>; forwarded: string | null };
+type Msg = { id: string; sender: string; body: string; created_at: string; edited_at: string | null; reply_to: string | null; buttons: [string, string][][] | null; file_id: string | null; album: string | null; size: number | null; duration: number | null; file_name: string | null; reactions: Record<string, string>; forwarded: string | null; view_count?: number };
 
 const emojis = raw.trim().split(/\s+/);
 
@@ -455,8 +455,8 @@ export default function Chat({ me }: { me: string }) {
                   {(!m.file_id || m.body !== m.file_name) && <p dir="auto"><Rich text={m.body} onMention={setMention} /></p>}
                   {m.buttons && <div className="inline">{m.buttons.map((row, i) => <div key={i}>{row.map(([label, action]) =>
                     <button key={action} onClick={e => { e.stopPropagation(); act('botAction', { id: m.id, action }); }}>{label}</button>)}</div>)}</div>}
-                  <small>{m.edited_at && tr('ویرایش‌شده') + ' '}{time(m.created_at)}{m.sender === me && room.kind !== 'saved' && (room.members.some(x => x.user_id !== me && new Date(x.read_at) >= new Date(m.created_at)) ? ' ✓✓' : ' ✓')}</small>
-                  {Object.values(m.reactions).length > 0 && <span className="re">{Object.values(m.reactions).join(' ')}</span>}
+                  <small className={room.kind === 'channel' ? 'message-meta channel-meta' : 'message-meta'}>{m.edited_at && tr('ویرایش‌شده') + ' '}{time(m.created_at)}{m.sender === me && room.kind !== 'saved' && (room.members.some(x => x.user_id !== me && new Date(x.read_at) >= new Date(m.created_at)) ? ' ✓✓' : ' ✓')}{room.kind === 'channel' && <span className="channel-views"><Eye size={13} />{m.view_count || 0}</span>}</small>
+                  {Object.entries(Object.values(m.reactions).reduce((counts: Record<string, number>, emoji: string) => { counts[emoji] = (counts[emoji] || 0) + 1; return counts; }, {})).map(([emoji, count]) => <span className="re" key={emoji}>{emoji}{count > 1 ? ' ' + count : ''}</span>)}
                 </article>
                 
               </div>
