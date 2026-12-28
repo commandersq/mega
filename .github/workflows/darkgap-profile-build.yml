@@ -1,0 +1,34 @@
+name: DarkGap profile and performance checks
+
+on:
+  push:
+    branches:
+      - darkgap-profile-performance
+      - integrate-darkgap
+  pull_request:
+    branches:
+      - integrate-darkgap
+
+jobs:
+  frontend-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        working-directory: darkgap
+        run: npm install --no-audit --no-fund
+      - name: Check server syntax
+        run: node --check darkgap/server.js
+      - name: Check Python syntax
+        run: python -m py_compile run_all.py darkgap/image_to_gif.py
+      - name: Build frontend
+        working-directory: darkgap
+        run: npm run build
+      - name: Build production Docker image
+        run: docker build --pull -t darkgap-validation:ci .
+      - name: Run storage tests
+        working-directory: darkgap
+        run: npm test

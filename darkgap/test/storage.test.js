@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, readFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { crc32 } from 'zlib';
+import { writeChunk, received, CHUNK, MAX_FILE } from '../storage.js';
+const temp = async fn => { const d = await mkdtemp(join(tmpdir(), 'dg-')); try { await fn(join(d, 'f')); } finally { await rm(d, { recursive: true }); } };
+const block = Buffer.alloc(CHUNK, 7), crc = crc32(block);
+const fill = async (p, total) => { for (let at = await received(p); at < total; ) { const b = total - at < CHUNK ? block.subarray(0, total - at) : block; at = await writeChunk(p, at, b, b === block ? crc : crc32(b), total); } };
+const big = process.env.BIG ? [100, 500, 2047] : [];
+for (const mb of [1, ...big]) test(mb + ' MB', () => temp(async p => { await fill(p, mb * 1048576); assert.equal(await received(p), mb * 1048576); }));
+test('over 2 GB rejected', () => temp(p => assert.rejects(writeChunk(p, 0, block, crc, MAX_FILE + 1), /size/)));
+test('bad checksum keeps nothing', () => temp(async p => { await assert.rejects(writeChunk(p, 0, block, 1, CHUNK), /checksum/); assert.equal(await received(p), 0); }));
+test('resume after interruption', () => temp(async p => { await writeChunk(p, 0, block, crc, CHUNK * 3); await assert.rejects(writeChunk(p, 0, block, crc, CHUNK * 3), /offset/); await fill(p, CHUNK * 3); assert.equal((await readFile(p)).length, CHUNK * 3); }));
+test('concurrent writes to one upload', () => temp(async p => { const r = await Promise.allSettled([writeChunk(p, 0, block, crc, CHUNK), writeChunk(p, 0, block, crc, CHUNK)]); assert.equal(r.filter(x => x.status === 'fulfilled').length, 1); assert.equal(await received(p), CHUNK); }));

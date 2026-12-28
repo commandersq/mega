@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "پیام ● payam messenger",
+  "short_name": "پیام",
+  "description": "پیام‌رسان پیام | Payam Messenger",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#050505",
+  "theme_color": "#050505",
+  "icons": [
+    {
+      "src": "/icon-512.svg?v=payam-3",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
