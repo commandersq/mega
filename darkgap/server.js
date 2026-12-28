@@ -245,7 +245,7 @@ const api = {
     if (x) io.in('s:' + x.id).disconnectSockets(true);
   },
   async setPerm(me, { chat, user, perm, on }) {
-    if ((await role(chat, me)).role !== 'owner' || !['delete', 'invite', 'kick', 'ban', 'mute', 'info', 'pin'].includes(perm)) throw new Bad('مجاز نیست');
+    if ((await role(chat, me)).role !== 'owner' || !['send_message','send_media','send_stickers','send_link','delete','invite','kick','add_admin','ban','mute','info','pin','story','call','call_manage'].includes(perm)) throw new Bad('مجاز نیست');
     await q("update members set denied=case when $4 then array_remove(denied,$3) else array_append(array_remove(denied,$3),$3) end where chat_id=$1 and user_id=$2 and role='admin'", [chat, user, perm, !!on]);
     await log(chat, me, (on ? 'allow ' : 'deny ') + perm, user); await notify(chat);
   },
@@ -494,7 +494,8 @@ const api = {
     if ((r.kind !== 'group' && r.kind !== 'channel') || r.role === 'member' || user === me) throw new Bad('مجاز نیست');
     if (t && (t.role === 'owner' || (t.role === 'admin' && r.role !== 'owner'))) throw new Bad('مجاز نیست');
     if (action !== 'unban' && !t) throw new Bad('کاربر پیدا نشد');
-    if ((action === 'admin' || action === 'unadmin') && r.role !== 'owner') throw new Bad('مجاز نیست');
+    if (action === 'unadmin' && r.role !== 'owner') throw new Bad('مجاز نیست');
+    if (action === 'admin') need(r, 'add_admin');
     const perm = { kick: 'kick', ban: 'ban', unban: 'ban', mute: 'mute', unmute: 'mute' }[action];
     if (perm) need(r, perm);
     const v = [chat, user];
