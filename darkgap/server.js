@@ -456,7 +456,9 @@ const api = {
     const [m] = await q('select chat_id from messages where id=$1', [id]);
     if (!m) throw new Bad('پیام پیدا نشد');
     await role(m.chat_id, me);
-    await q('update messages set reactions=case when reactions->>$2::text=$3::text then reactions-$2::text else reactions||jsonb_build_object($2::text,$3::text) end where id=$1', [id, me, emoji]);
+    await q(`update messages
+      set reactions=reactions||jsonb_build_object($2::text,$3::text)
+      where id=$1 and not (reactions ? $2::text)`, [id, me, emoji]);
     await notify(m.chat_id);
   },
   async forward(me, { id, chat }) {
@@ -525,8 +527,25 @@ const api = {
     for (const other of await io.in(me).fetchSockets()) if (other.id !== s.id) other.disconnect(true);
   },
   async msgs(me, a) {
-    await role(a.chat, me);
-    return (await q('select * from messages where chat_id=$1 and created_at>(select gone from members where chat_id=messages.chat_id and user_id=$2) and not exists(select 1 from hidden h where h.message_id=messages.id and h.user_id=$2) order by created_at desc limit 200', [a.chat, me])).reverse();
+    const access = await role(a.chat, me);
+    if (access.kind === 'channel') {
+      return (await q(`with visible as (
+        select m.* from messages m
+        where m.chat_id=$1
+          and m.created_at>(select gone from members where chat_id=m.chat_id and user_id=$2)
+          and not exists(select 1 from hidden h where h.message_id=m.id and h.user_id=$2)
+        order by m.created_at desc limit 200
+      ), recorded as (
+        insert into message_views(message_id,user_id)
+        select id,$2 from visible where sender<>$2
+        on conflict(message_id,user_id) do nothing
+        returning message_id
+      )
+      select visible.*,
+        (select count(*)::int from message_views v where v.message_id=visible.id) as view_count
+      from visible order by visible.created_at desc`, [a.chat, me])).reverse();
+    }
+    return (await q('select *,0::int as view_count from messages where chat_id=$1 and created_at>(select gone from members where chat_id=messages.chat_id and user_id=$2) and not exists(select 1 from hidden h where h.message_id=messages.id and h.user_id=$2) order by created_at desc limit 200', [a.chat, me])).reverse();
   },
   async start(me, { names, title }) {
     if (!Array.isArray(names)) throw new Bad('ورودی نامعتبر');
