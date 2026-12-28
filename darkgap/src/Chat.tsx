@@ -356,8 +356,12 @@ export default function Chat({ me }: { me: string }) {
   const photo = (r: Room) => r.kind === 'dm' ? r.members.find(m => m.user_id !== me)?.profiles.avatar : r.avatar;
   const contacts = rooms.filter(r => r.kind === 'dm').map(r => {
     const m = r.members.find(x => x.user_id !== me)!;
-    return { username:m.profiles.username, name:name(r), pic:avatar(name(r),photo(r)),
+    return { id:r.id, username:m.profiles.username, name:name(r), pic:avatar(name(r),photo(r)), blocked:!!m.i_blocked,
       open:() => { setPage('chats'); pick(r.id); } };
+  }).filter(c => {
+    const room = rooms.find(r => r.id === c.id);
+    const member = room?.members.find(x => x.user_id !== me);
+    return !!member && !member.bot;
   });
   const logout = () => call('logout').finally(() => { void clearUserSnapshots(me); localStorage.removeItem('payam:last-user'); localStorage.removeItem('dg'); location.reload(); });
   const channelReadOnly = !owner && (room?.kind === 'channel' || (room?.kind === 'group' && (room.locked || !!myRole?.muted)));
