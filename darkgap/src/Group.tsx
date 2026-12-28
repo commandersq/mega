@@ -21,6 +21,7 @@ export default function Group({ room, me, edit, profile, close }: { room: Room; 
   const [notifications, setNotifications] = useState(() => !localStorage.getItem('muted')?.split(',').filter(Boolean).includes(room.id));
   const role = room.members.find(m => m.user_id === me)?.role;
   const owner = role === 'owner', admin = owner || role === 'admin', group = room.kind === 'group';
+  const canKick = owner || (admin && !room.members.find(m => m.user_id === me)?.denied.includes('kick'));
   const [logs, setLogs] = useState<{ id: string; action: string; at: string; actor: string; target: string | null }[] | null>(null);
   const perms = [['delete', 'حذف پیام'], ['invite', 'افزودن عضو'], ['kick', 'حذف عضو'], ['ban', 'بن کردن'], ['mute', 'بستن ارسال'], ['info', 'ویرایش اطلاعات'], ['pin', 'سنجاق']];
   const act = (event: string, args: object) => call(event, { chat: room.id, ...args }).then(() => { setError(''); setMenu(''); if (banned) load(); }, e => setError(e.message));
@@ -52,7 +53,7 @@ export default function Group({ room, me, edit, profile, close }: { room: Room; 
     {selected.role === 'admin' && owner && <button onClick={() => { setNick(selected.custom_title || ''); setAccess(selected); setSelected(null); }}>{tr('ویرایش دسترسی')}</button>}
     {selected.role === 'member' && owner && <button onClick={() => item('ادمین کردن','admin',selected.user_id)}>{tr('افزودن به مدیران')}</button>}
     {selected.role === 'admin' && owner && <button onClick={() => item('حذف از مدیران','unadmin',selected.user_id)}>{tr('حذف از مدیران گروه')}</button>}
-    {selected.role !== 'owner' && (owner || selected.role === 'member') && <button className="danger" onClick={() => item('حذف از گروه','kick',selected.user_id)}>{tr('حذف از گروه')}</button>}
+    {selected.role !== 'owner' && canKick && (owner || selected.role === 'member') && <button className="danger" onClick={() => item('حذف از گروه','kick',selected.user_id)}>{tr('حذف از گروه')}</button>}
   </div></div>;
   const link = room.link ? '@' + room.link : tr('لینک خصوصی');
   return <div className="page over group-profile-page">
