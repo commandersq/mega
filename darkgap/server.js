@@ -158,8 +158,8 @@ const notify = async (chat, sender = null, isMessage = false, preview = '', mess
   };
   const [liveMessage] = messageId ? await q('select * from messages where id=$1 and chat_id=$2', [messageId, chat]) : [];
   for (const member of members) {
-    io.to(member.user_id).emit('room-changed', { chat: String(chat), messages: !!isMessage && !liveMessage });
     if (liveMessage) io.to(member.user_id).emit('message:new', { chat: String(chat), message: liveMessage });
+    else io.to(member.user_id).emit('room-changed', { chat: String(chat), messages: !!isMessage });
     if (isMessage && member.user_id !== sender) {
       // External Push providers must never delay the message acknowledgement.
       void pushToUser(member.user_id, payload).catch(error =>
