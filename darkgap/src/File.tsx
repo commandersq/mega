@@ -27,7 +27,7 @@ function Media({ id, name, size }: Props) {
   const image = /\.(png|jpe?g|gif|webp)$/i.test(name);
   const video = /\.(mp4|webm|mov|m4v)$/i.test(name);
   useEffect(() => { if (go) getMediaLink(id).then(setUrl, () => {}); }, [id, go]);
-  if (!url || broken) return gif ? <button className="media-loading" aria-label={name} onClick={() => { setBroken(false); setRetried(false); setUrl(''); setGo(true); }}><span className="media-loading-shimmer" />{broken ? 'GIF · برای بارگذاری دوباره بزنید' : null}</button>
+  if (!url || broken) return gif ? <button className="media-loading" aria-label={name} onClick={() => { setBroken(false); setRetried(false); mediaLinkCache.delete(id); getMediaLink(id).then(setUrl).catch(() => setBroken(true)); }}><span className="media-loading-shimmer" />{broken ? 'GIF · برای بارگذاری دوباره بزنید' : null}</button>
     : <button className="media-load" onClick={() => setGo(true)}>{name} · {tr('برای بارگذاری بزنید')}</button>;
   return (
     <div className="media-attachment">
