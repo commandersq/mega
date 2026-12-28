@@ -424,7 +424,7 @@ export default function Chat({ me }: { me: string }) {
             verified={profileTarget.profiles.verified} banned={profileTarget.profiles.banned} bot={profileTarget.bot}
             canManagePhotos={false} msgs={[]} blocked={profileTarget.i_blocked} viewerId={me}
             mediaUserId={profileTarget.user_id} close={() => setProfileTarget(null)} />}
-          {info && (room.kind === 'group' || room.kind === 'channel' ? <Group room={room} me={me} edit={() => setMaker('edit')} profile={setMention} close={() => setInfo(false)} /> : <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id}
+          {info && (room.kind === 'group' || room.kind === 'channel' ? <Group room={room} me={me} edit={() => setMaker('edit')} profile={u => { const member = room.members.find(x => x.profiles.username === u); if (member) setProfileTarget(member); }} close={() => setInfo(false)} /> : <UserProfile groups={other ? shared(other.profiles.username) : undefined} open={setActive} id={room.id}
             targetUserId={other?.user_id} botUserId={other?.bot ? other.user_id : undefined} name={name(room)} status={status}
             online={other?.online} hide={other?.hide || other?.i_blocked || other?.blocked_me} presenceMode={other?.presence_mode} banner={other?.banner}
             pic={avatar(name(room), photo(room))} username={other?.profiles.username} bio={other?.profiles.bio}
