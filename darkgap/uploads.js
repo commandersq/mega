@@ -26,7 +26,16 @@ export function setup(app, q, hash) {
   app.get('/api/upload/:id', auth, safe(async (req, res) => {
     const f = await own(req);
     if (!f) return res.status(404).json({ error: 'not found' });
-    res.json({ id: f.id, offset: await received(path(f.id)), chunk: CHUNK });
+    const offset = await received(path(f.id));
+    if (offset === f.size && !f.done) {
+      if (/\.gif$/i.test(f.name)) {
+        const bytes = await readFile(path(f.id));
+        const digest = createHash('sha256').update(bytes).digest('hex');
+        await q('insert into file_blobs(file_id,data,sha256) values($1,$2,$3) on conflict(file_id) do update set data=excluded.data,sha256=excluded.sha256', [f.id, bytes, digest]);
+      }
+      await q('update files set touched=now(),done=true where id=$1', [f.id]);
+    }
+    res.json({ id: f.id, offset, chunk: CHUNK });
   }));
   app.put('/api/upload/:id', auth, express.raw({ type: () => true, limit: CHUNK }), safe(async (req, res) => {
     const f = await own(req);
