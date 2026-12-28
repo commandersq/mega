@@ -27,9 +27,27 @@ async function getToken() {
     request.onerror = () => { db.close(); reject(request.error); };
   });
 }
-const PAYAM_WORKER_VERSION = 'payam-2026-12-28-3';
-self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
-self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+const PAYAM_WORKER_VERSION = 'payam-2026-12-28-4';
+const APP_CACHE = 'payam-app-' + PAYAM_WORKER_VERSION;
+const STATIC_PATH = path => path.startsWith('/assets/') || path.startsWith('/fonts/') || path.startsWith('/icon') || path.startsWith('/manifest.webmanifest');
+self.addEventListener('install', event => event.waitUntil((async () => {
+  const cache = await caches.open(APP_CACHE);
+  try {
+    const response = await fetch('/', { cache: 'reload' });
+    if (response.ok) {
+      await cache.put('/', response.clone());
+      const html = await response.text();
+      const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|woff2?|svg)(?:\?[^"]*)?)"/g)].map(match => new URL(match[1], self.location.origin).href);
+      await Promise.all(assets.map(async url => { try { const asset = await fetch(url); if (asset.ok) await cache.put(url, asset); } catch {} }));
+    }
+  } catch {}
+  await self.skipWaiting();
+})()));
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  const keys = await caches.keys();
+  await Promise.all(keys.filter(key => key.startsWith('payam-app-') && key !== APP_CACHE).map(key => caches.delete(key)));
+  await self.clients.claim();
+})()));
 self.addEventListener('message', event => {
   if (event.data?.type === 'DG_AUTH' && typeof event.data.token === 'string') {
     event.waitUntil(setToken(event.data.token).catch(() => {}));
@@ -57,16 +75,38 @@ self.addEventListener('push', event => {
 });
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
-  event.respondWith(fetch(request).catch(() => {
-    if (request.mode === 'navigate') {
-      return new Response(
-        '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>پیام ● payam messenger</title><body style="font-family:sans-serif;background:#0e0e10;color:white;padding:32px;text-align:center"><h2>اتصال به سرور برقرار نیست</h2><p>برای استفاده از پیام، اتصال اینترنت و سرور را بررسی کنید.</p></body></html>',
-        { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
-      );
-    }
-    return new Response('', { status: 503, statusText: 'Offline' });
-  }));
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return; // Never cache private API responses.
+  if (request.mode === 'navigate') {
+    event.respondWith((async () => {
+      const cache = await caches.open(APP_CACHE);
+      try {
+        const response = await fetch(request);
+        if (response.ok) await cache.put('/', response.clone());
+        return response;
+      } catch {
+        const cached = await cache.match('/') || await cache.match('/index.html');
+        return cached || new Response(
+          '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>پیام</title><body style="font-family:sans-serif;background:#0e0e10;color:white;padding:32px;text-align:center"><h2>اتصال برقرار نیست</h2><p>نسخه ذخیره‌شده پیام در دسترس نیست؛ یک‌بار با اینترنت وارد برنامه شوید.</p></body></html>',
+          { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+        );
+      }
+    })());
+    return;
+  }
+  if (STATIC_PATH(url.pathname)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(APP_CACHE);
+      const cached = await cache.match(request);
+      if (cached) return cached;
+      try {
+        const response = await fetch(request);
+        if (response.ok) await cache.put(request, response.clone());
+        return response;
+      } catch { return new Response('', { status: 503, statusText: 'Offline' }); }
+    })());
+  }
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
