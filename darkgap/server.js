@@ -38,6 +38,13 @@ app.use((req, res, next) => {
     'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'" });
   next();
 });
+app.use((req, res, next) => {
+  if (/^\/(?:manifest\.webmanifest|sw\.js|icon(?:-[\w-]+)?\.(?:svg|png))$/.test(req.path)) {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+  }
+  next();
+});
 app.use(express.json({ limit: '2kb' }), express.static('dist'));
 setup(app, async (sql, v) => (await db.query(sql, v)).rows, hash);
 await backfill(async (sql, v) => (await db.query(sql, v)).rows);
@@ -210,7 +217,20 @@ const wipe = async chat => {
   for (const m of members) io.to(m.user_id).emit('changed');
 };
 
-const roomsFor = async (me, onlyChat = null) => (await q(`select c.id,c.created_at,c.kind,c.title,c.about,c.avatar,c.locked,(select archived from members where chat_id=c.id and user_id=$1) archived,(select closed from members where chat_id=c.id and user_id=$1) closed,c.pinned,(select body from messages where id=c.pinned) pinned_body,c.public,c.link,(select json_agg(json_build_object('user_id',u.id,'role',m.role,'muted',m.muted,'bot',u.bot,'monthly',case when u.bot then (select count(distinct x.user_id) from members x join members b on b.chat_id=x.chat_id and b.user_id=u.id join chats d on d.id=x.chat_id and d.kind='dm' where x.user_id<>u.id and exists(select 1 from sessions z where z.user_id=x.user_id and z.active>now()-interval '30 days')) end,'denied',m.denied,'read_at',m.read_at,'seen',u.seen,'hide',u.hide,'presence_mode',u.presence_mode,'banner',u.banner,'i_blocked',exists(select 1 from blocks bl where bl.user_id=$1 and bl.blocked=u.id),'blocked_me',exists(select 1 from blocks bl where bl.user_id=u.id and bl.blocked=$1),'profiles',json_build_object('username',u.username,'display',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then 'اکانت بن‌شده' else u.display end,'bio',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.bio end,'avatar',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.avatar end,'verified',u.verified,'hide',u.hide,'presence_mode',u.presence_mode,'banned',exists(select 1 from user_bans ub where ub.user_id=u.id))))
+const roomsFor = async (me, onlyChat = null) => (await q(`with my_chats as (
+    select chat_id from members where user_id=$1
+  ), my_bots as (
+    select distinct m.user_id bot_id from members m join my_chats mc on mc.chat_id=m.chat_id
+    join users u on u.id=m.user_id and u.bot
+  ), monthly_users as (
+    select mb.bot_id, count(distinct x.user_id)::int monthly
+    from my_bots mb join members b on b.user_id=mb.bot_id
+    join chats d on d.id=b.chat_id and d.kind='dm'
+    join members x on x.chat_id=d.id and x.user_id<>mb.bot_id
+    where exists(select 1 from sessions z where z.user_id=x.user_id and z.active>now()-interval '30 days')
+    group by mb.bot_id
+  )
+  select c.id,c.created_at,c.kind,c.title,c.about,c.avatar,c.locked,(select archived from members where chat_id=c.id and user_id=$1) archived,(select closed from members where chat_id=c.id and user_id=$1) closed,c.pinned,(select body from messages where id=c.pinned) pinned_body,c.public,c.link,(select json_agg(json_build_object('user_id',u.id,'role',m.role,'muted',m.muted,'bot',u.bot,'monthly',case when u.bot then coalesce((select monthly from monthly_users where bot_id=u.id),0) end,'denied',m.denied,'read_at',m.read_at,'seen',u.seen,'hide',u.hide,'presence_mode',u.presence_mode,'banner',u.banner,'i_blocked',exists(select 1 from blocks bl where bl.user_id=$1 and bl.blocked=u.id),'blocked_me',exists(select 1 from blocks bl where bl.user_id=u.id and bl.blocked=$1),'profiles',json_build_object('username',u.username,'display',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then 'اکانت بن‌شده' else u.display end,'bio',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.bio end,'avatar',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.avatar end,'verified',u.verified,'hide',u.hide,'presence_mode',u.presence_mode,'banned',exists(select 1 from user_bans ub where ub.user_id=u.id))))
     from members m join users u on u.id=m.user_id where m.chat_id=c.id) members,
     (select json_build_object('body',body,'at',created_at) from messages where chat_id=c.id and created_at>(select gone from members where chat_id=messages.chat_id and user_id=$1) and not exists(select 1 from hidden h where h.message_id=messages.id and h.user_id=$1) order by created_at desc limit 1) last,
     (select count(*)::int from messages x join members me on me.chat_id=x.chat_id and me.user_id=$1 where x.chat_id=c.id and x.sender<>$1 and x.created_at>me.read_at) unread
@@ -739,7 +759,14 @@ const hits = new Map();
 setInterval(() => hits.clear(), 60000);
 io.on('connection', s => {
   s.join('s:' + s.data.sid);
-  ensureSaved(s.data.me).then(() => official(q, s.data.me)).then(() => s.emit('changed')).catch(e => console.error(e.message));
+  ensureSaved(s.data.me).then(() => official(q, s.data.me)).then(() => {
+    s.emit('ready');
+    s.emit('me', s.data.me);
+  }).catch(e => {
+    console.error('Payam account initialization failed:', e.message);
+    s.emit('ready');
+    s.emit('me', s.data.me);
+  });
   s.on('disconnect', async () => {
     try {
       const stillOnline = io.sockets.adapter.rooms.has(s.data.me);
@@ -751,7 +778,7 @@ io.on('connection', s => {
       await presence(s.data.me, stillOnline, seen);
     } catch (e) { console.error(e.message); }
   });
-  s.join(s.data.me); s.emit('me', s.data.me); presence(s.data.me, true, null).catch(e => console.error(e.message));
+  s.join(s.data.me); presence(s.data.me, true, null).catch(e => console.error(e.message));
   for (const [name, fn] of Object.entries(api)) s.on(name, async (args, ack) => {
     if (typeof ack !== 'function') return;
     try {
