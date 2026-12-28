@@ -133,7 +133,7 @@ const pushToUser = async (userId, payload) => {
     }
   }));
 };
-const notify = async (chat, sender = null, isMessage = false, preview = '', messageId = null) => {
+const notify = async (chat, sender = null, isMessage = false, preview = '', messageId = null, push = isMessage) => {
   const members = await q(`select m.user_id from members m
     where m.chat_id=$1 and exists(select 1 from sessions s where s.user_id=m.user_id and s.expires>now())`, [chat]);
   let senderName = 'پیام';
@@ -160,7 +160,7 @@ const notify = async (chat, sender = null, isMessage = false, preview = '', mess
   for (const member of members) {
     if (liveMessage) io.to(member.user_id).emit('message:new', { chat: String(chat), message: liveMessage });
     else io.to(member.user_id).emit('room-changed', { chat: String(chat), messages: !!isMessage });
-    if (isMessage && member.user_id !== sender) {
+    if (push && isMessage && member.user_id !== sender) {
       // External Push providers must never delay the message acknowledgement.
       void pushToUser(member.user_id, payload).catch(error =>
         console.error('Web Push delivery failed:', error?.message || error));
@@ -402,9 +402,9 @@ const api = {
     await canPost(chat, me);
     const [g] = await q('select s.file_name,f.size from saved_gifs s join files f on f.id=s.file_id where s.owner=$1 and s.file_id=$2 and f.done', [me,file_id]);
     if (!g) throw new Bad('گیف پیدا نشد');
-    await q('insert into messages(chat_id,sender,body,file_id,file_name,size) values($1,$2,$3,$4,$3,$5)', [chat,me,g.file_name,file_id,g.size]);
+    const [message] = await q('insert into messages(chat_id,sender,body,file_id,file_name,size) values($1,$2,$3,$4,$3,$5) returning id', [chat,me,g.file_name,file_id,g.size]);
     await q('update members set closed=false where chat_id=$1', [chat]);
-    await notify(chat, me, true, 'GIF');
+    await notify(chat, me, true, 'GIF', message.id);
   },
   async tracks(me, { chat }) {
     await role(chat, me);
@@ -477,7 +477,7 @@ const api = {
     await q(`update messages
       set reactions=reactions||jsonb_build_object($2::text,$3::text)
       where id=$1 and not (reactions ? $2::text)`, [id, me, emoji]);
-    await notify(m.chat_id);
+    await notify(m.chat_id, me, false, '', id);
   },
   async forward(me, { id, chat }) {
     const [m] = await q('select m.*,u.username from messages m join users u on u.id=m.sender where m.id=$1', [id]);
@@ -791,7 +791,7 @@ const api = {
     if (!m) throw new Bad('مجاز نیست');
     await canPost(m.chat_id, me);
     await q('update messages set body=$1,edited_at=now() where id=$2 and sender=$3', [a.body, a.id, me]);
-    await notify(m.chat_id);
+    await notify(m.chat_id, me, false, '', a.id);
   },
   async remove(me, a) {
     const [m] = await q('select * from messages where id=$1', [a.id]);
@@ -812,7 +812,7 @@ const api = {
       await q('delete from messages where id=$1', [x.id]);
       }
     await gc(q);
-    await notify(m.chat_id);
+    await notify(m.chat_id, me, true, '', null, false);
   },
   async logout(me, a, s) { await q('delete from sessions where token=$1', [s.data.token]); setTimeout(() => s.disconnect(), 100); },
 };
