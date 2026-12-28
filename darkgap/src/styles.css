@@ -360,3 +360,46 @@ article .who{display:block;margin:0 0 4px;font-size:13px;line-height:1.35}
 .message-reply{display:grid;gap:3px;margin:2px 0 7px;padding:5px 9px;border-inline-start:3px solid #35bde0;border-radius:4px;background:#8882;min-width:0}
 .message-reply b{font-size:12px;color:#35bde0}
 .message-reply span{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Group information screen */
+.group-profile-page{overflow-y:auto;overflow-x:hidden;background:var(--bg);padding:10px 0 max(28px,env(safe-area-inset-bottom));}
+.group-profile-top{height:54px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line)}
+.group-profile-top>span{font-weight:750;font-size:16px}
+.group-profile-hero{padding:22px 20px 18px;background:var(--panel);border-bottom:1px solid var(--line)}
+.group-profile-identity{display:flex;align-items:center;gap:15px;min-width:0}
+.group-profile-avatar{width:76px;height:76px;flex:0 0 76px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:var(--red);color:white;font-style:normal;font-size:30px;font-weight:750}
+.group-profile-identity h2{margin:0 0 5px;font-size:21px}
+.group-profile-identity small,.group-profile-hero p{color:var(--mute)}
+.group-profile-hero p{margin:13px 0 0;line-height:1.6}
+.group-profile-details{background:var(--panel);margin-top:8px}
+.group-profile-username{min-height:84px;display:flex;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line)}
+.group-profile-username small{display:block;color:var(--mute);font-size:12px}
+.group-profile-username b{display:block;margin-top:5px;font-size:17px;flex:1}
+.group-profile-username button{padding:10px;color:var(--mute)}
+.group-profile-setting{width:100%;min-height:66px;display:flex;align-items:center;gap:16px;text-align:start;padding:0 20px;border-bottom:1px solid var(--line)}
+.group-profile-setting>svg{color:var(--mute)}
+.group-profile-setting b{flex:1;font-size:16px}
+.group-profile-setting small{color:var(--mute)}
+.group-toggle{width:42px;height:25px;border-radius:20px;background:var(--line);display:flex;align-items:center;padding:3px;color:var(--mute)}
+.group-toggle.on{justify-content:flex-end;background:var(--green,var(--red));color:white}
+.group-profile-tabs{display:grid;grid-template-columns:1fr 1fr;margin-top:8px;background:var(--panel);position:sticky;top:54px;z-index:3}
+.group-profile-tabs button{height:56px;color:var(--mute);font-weight:700;border-bottom:3px solid transparent}
+.group-profile-tabs button.on{color:var(--text);border-color:var(--red)}
+.group-profile-list{padding:12px 18px}
+.group-profile-search{height:48px;border:1px solid var(--line);border-radius:16px;display:flex;align-items:center;gap:12px;padding:0 14px;color:var(--mute);margin:4px 0 12px}
+.group-profile-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--text)}
+.group-profile-add{display:flex;align-items:center;gap:10px;padding:13px 8px;color:var(--red);font-weight:750;width:100%;border-bottom:1px solid var(--line);margin-bottom:4px}
+.group-profile-member{display:flex;align-items:center;gap:8px;min-height:76px;border-bottom:1px solid var(--line)}
+.group-profile-member-main{display:flex;align-items:center;gap:12px;flex:1;min-width:0;text-align:start}
+.group-profile-member-main img,.group-profile-member-main i{width:48px;height:48px;flex:0 0 48px;border-radius:50%;object-fit:cover;display:grid;place-items:center;color:#fff;font-style:normal;font-weight:750}
+.group-profile-member-main span{display:grid;gap:4px;min-width:0}
+.group-profile-member-main b{font-size:15px}
+.group-profile-member-main small{font-size:12px;color:var(--mute)}
+.group-profile-role{font-size:13px;color:var(--mute);font-weight:700}
+.group-profile-more{padding:10px;color:var(--mute)}
+.group-profile-link{display:grid;justify-items:center;gap:12px;padding:35px 20px;color:var(--mute)}
+.group-profile-link b{color:var(--text);font-size:18px}
+.group-profile-link .primary{display:flex;align-items:center;gap:8px}
+.group-profile-pop{position:sticky;top:58px;z-index:5;margin:6px 12px}
+.group-profile-banned{display:flex;justify-content:space-between;padding:12px;border-bottom:1px solid var(--line)}
+.group-profile-banned button{color:var(--red)}
