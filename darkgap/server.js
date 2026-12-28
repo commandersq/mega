@@ -168,6 +168,10 @@ const notify = async (chat, sender = null, isMessage = false, preview = '') => {
 const join = (c, u, r = 'member') => q('insert into members(chat_id,user_id,role) values($1,$2,$3) on conflict(chat_id,user_id) do nothing', [c, u, r]);
 const add = async (me, a, file, clientNonce = null) => {
   await canPost(a.chat, me);
+  const senderRole = await role(a.chat, me);
+  if (senderRole.role === 'admin' && file && !can(senderRole, 'send_media')) throw new Bad('اجازه ارسال رسانه ندارید');
+  if (senderRole.role === 'admin' && /https?:\/\//i.test(String(a.body || '')) && !can(senderRole, 'send_link')) throw new Bad('اجازه ارسال لینک ندارید');
+  if (senderRole.role === 'admin' && file && /\.(gif|webp)$/i.test(String(a.name || '')) && !can(senderRole, 'send_stickers')) throw new Bad('اجازه ارسال استیکر و گیف ندارید');
   if (a.reply && !(await q('select 1 from messages where id=$1 and chat_id=$2', [a.reply, a.chat])).length) throw new Bad('پیام پیدا نشد');
   const [inserted] = await q(`insert into messages(chat_id,sender,body,reply_to,file_id,file_name,album,size,duration,client_nonce)
     values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
