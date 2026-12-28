@@ -55,7 +55,7 @@ export default function Group({ room, me, edit, profile, close }: { room: Room; 
     {selected.role === 'admin' && owner && <button onClick={() => { setNick(selected.custom_title || ''); setDraftDenied([...selected.denied]); setAccess(selected); setSelected(null); }}><Pencil size={20}/>{tr('ویرایش دسترسی')}</button>}
     {selected.role === 'member' && owner && <button onClick={() => void runModeration('admin',selected.user_id)}><UserPlus size={20}/>{tr('افزودن به مدیران')}</button>}
     {selected.role === 'admin' && owner && <button onClick={() => void runModeration('unadmin',selected.user_id)}><UserMinus size={20}/>{tr('حذف از مدیران گروه')}</button>}
-    {selected.role !== 'owner' && canKick && (owner || selected.role === 'member') && <button className="danger" onClick={() => void runModeration('kick',selected.user_id)}><Trash2 size={20}/>{tr('حذف از گروه')}</button>}
+    {selected.role !== 'owner' && canKick && <button className="danger" onClick={() => void runModeration('kick',selected.user_id)}><Trash2 size={20}/>{tr('حذف از گروه')}</button>}
   </div></div>;
   if (profileCard) return <div className="group-member-actions-backdrop" onClick={() => setProfileCard(null)}><div className="group-member-profile-card" onClick={e => e.stopPropagation()}>
     <button className="group-member-profile-close" onClick={() => setProfileCard(null)}>×</button>
