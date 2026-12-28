@@ -457,3 +457,19 @@ article .who{display:block;margin:0 0 4px;font-size:13px;line-height:1.35}
 .gif-context{position:absolute;z-index:5;inset:auto 5px 5px 5px;display:grid;gap:3px;padding:5px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 10px 28px #0006}
 .gif-context button{display:flex;align-items:center;justify-content:flex-start;gap:9px;min-height:38px;padding:7px 10px;background:transparent;color:var(--text);border-radius:8px;white-space:nowrap}
 .gif-context button.danger{color:var(--red)}
+
+
+/* Payam contact actions and monochrome controls */
+.fx-button{background:#080808!important;color:#fff!important;border-color:#080808!important}
+.sw{background:#080808!important;border:1px solid #080808}
+.sw::after{background:#fff!important}
+.sw.on{background:#fff!important;border-color:#080808!important}
+.sw.on::after{background:#080808!important}
+.group-toggle{background:#080808!important;border:1px solid #080808!important;color:#fff!important}
+.group-toggle.on{background:#fff!important;border-color:#080808!important;color:#080808!important}
+.contact-row{touch-action:pan-y}
+.contact-menu-backdrop{position:fixed;inset:0;z-index:45;background:#0006;display:flex;align-items:flex-end;justify-content:center;padding:16px;animation:fade .16s}
+.contact-menu{width:min(420px,100%);padding:6px;animation:up .18s}
+.contact-menu .row{width:100%;border-radius:12px}
+.contact-menu .danger{color:#e5484d}
+@media (min-width:700px){.contact-menu-backdrop{align-items:center}}
