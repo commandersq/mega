@@ -78,7 +78,7 @@ export function setup(app, q, hash) {
 }
 export const link = (me, message, token) => {
   const id = randomBytes(24).toString('hex');
-  tickets.set(id, { me, message, token, until: Date.now() + 6 * 3600e3 });
+  tickets.set(id, { me, message, token, until: Date.now() + 30 * 24 * 3600e3 });
   return '/api/file/' + id;
 };
 export const linkGif = (me, fileId, token) => {
