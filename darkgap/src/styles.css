@@ -434,3 +434,17 @@ article .who{display:block;margin:0 0 4px;font-size:13px;line-height:1.35}
 .admin-access-perms .group-toggle.on{justify-content:flex-end;background:var(--green,var(--red))}
 .admin-access-save{position:sticky;bottom:0;padding:14px 20px max(14px,env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
 .admin-access-save .primary{width:100%;height:54px}
+
+/* Compact Telegram-like member popup */
+.group-member-actions-backdrop{align-items:center;justify-content:center;padding:22px;background:rgba(0,0,0,.62);backdrop-filter:blur(2px)}
+.group-member-actions{width:min(100%,430px);border:0;border-radius:19px;padding:8px 14px;background:var(--panel);box-shadow:0 20px 70px #0008}
+.group-member-actions button{display:flex;align-items:center;gap:16px;min-height:62px;padding:0 14px;border-bottom:0;border-radius:10px;font-size:15px;font-weight:600}
+.group-member-actions button:active{background:var(--hover,rgba(128,128,128,.12))}
+.group-member-actions button svg{flex:0 0 22px;color:var(--mute)}
+.group-member-actions button.danger,.group-member-actions button.danger svg{color:#ef5964}
+.group-member-profile-card{position:relative;width:min(100%,360px);padding:28px 22px 24px;text-align:center;border-radius:20px;background:var(--panel);color:var(--text);box-shadow:0 20px 70px #0008}
+.group-member-profile-close{position:absolute;top:8px;right:12px;width:34px;height:34px;border-radius:50%;font-size:26px;color:var(--mute)}
+.group-member-profile-avatar{width:82px;height:82px;border-radius:50%;object-fit:cover;display:grid;place-items:center;margin:0 auto 14px;color:#fff;font-size:28px;font-style:normal;font-weight:750}
+.group-member-profile-card h3{display:flex;align-items:center;justify-content:center;gap:7px;margin:0 0 7px;font-size:19px}
+.group-member-profile-card p{margin:0 0 10px;color:var(--mute);font-size:14px}
+.group-member-profile-card>small{color:var(--mute)}
