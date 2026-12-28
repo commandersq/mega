@@ -11,7 +11,7 @@ import { ask, copy } from './dialog';
 import { Pencil, Settings, User, MessageCircle, Lock, Bell, BellOff, Database, Folder, Laptop, Camera, ArrowRight, MoreVertical, Search, Share2, Users, Megaphone, UserPlus, Link, Bookmark, Globe } from 'lucide-react';
 
 export type Me = { username: string; display: string | null; bio: string | null; avatar: string | null; hide: boolean; verified: boolean; banner: string | null; birthday: string | null; presence_mode: 'online' | 'offline' | 'dnd' };
-type Props = { userId: string; page: string; go: (p: string) => void; contacts: { username: string; name: string; pic: ReactNode; open: () => void }[];
+type Props = { userId: string; page: string; go: (p: string) => void; contacts: { id: string; username: string; name: string; pic: ReactNode; blocked: boolean; open: () => void }[];
   light: boolean; toggle: () => void; size: number; setSize: (n: number) => void; password: () => void; logout: () => void; make: (k: string) => void; start: (u: string) => void; join: (id: string) => void };
 
 const decodeVapidKey = (value: string) => {
@@ -208,6 +208,9 @@ export default function Pages(p: Props) {
   const [files, setFiles] = useState({ used: 0, quota: 5 * 1024 ** 3, n: 0 });
   const [, refresh] = useState(0);
   const [publics, setPublics] = useState<{ id: string; title: string }[]>([]);
+  const [contactMenu, setContactMenu] = useState<{ id: string; username: string; blocked: boolean } | null>(null);
+  const contactHold = useRef<number | null>(null);
+  const contactHeld = useRef(false);
   const [birthdayInput, setBirthdayInput] = useState('');
   useEffect(() => {
     if (sub === 'privacy') {
@@ -309,8 +312,21 @@ export default function Pages(p: Props) {
         <Row icon={<Bookmark />} color="#080808" title={tr('پیام‌های ذخیره‌شده')} sub={tr('یادداشت برای خودتان')} on={() => p.make('saved')} />
       </div>
       {publics.length > 0 && <div className="card">{publics.map(c => <Row key={c.id} icon={<Megaphone />} color="#080808" title={c.title} sub={tr('کانال عمومی')} on={() => p.join(c.id)} />)}</div>}
-      <div className="card">{p.contacts.length === 0 && <p className="note">{tr('با ساختن گفتگوی خصوصی، مخاطب اینجا دیده می‌شود.')}</p>}
-        {p.contacts.map(c => <button className="row" key={c.username} onClick={c.open}>{c.pic}<span><b>{c.name}</b></span></button>)}</div>
+      <div className="card contacts-list">{p.contacts.length === 0 && <p className="note">{tr('با ساختن گفتگوی خصوصی، مخاطب اینجا دیده می‌شود.')}</p>}
+        {p.contacts.map(c => <button className="row contact-row" key={c.id}
+          onPointerDown={() => { contactHeld.current = false; if (contactHold.current) window.clearTimeout(contactHold.current); contactHold.current = window.setTimeout(() => { contactHeld.current = true; setContactMenu({ id:c.id, username:c.username, blocked:c.blocked }); }, 480); }}
+          onPointerUp={() => { if (contactHold.current) window.clearTimeout(contactHold.current); }}
+          onPointerLeave={() => { if (contactHold.current) window.clearTimeout(contactHold.current); }}
+          onPointerCancel={() => { if (contactHold.current) window.clearTimeout(contactHold.current); }}
+          onContextMenu={e => { e.preventDefault(); setContactMenu({ id:c.id, username:c.username, blocked:c.blocked }); }}
+          onClick={() => { if (contactHeld.current) { contactHeld.current = false; return; } if (contactMenu) { setContactMenu(null); return; } c.open(); }}>
+          {c.pic}<span><b>{c.name}</b></span></button>)}</div>
+      {contactMenu && <div className="contact-menu-backdrop" onClick={() => setContactMenu(null)}>
+        <div className="card contact-menu" onClick={e => e.stopPropagation()}>
+          <button className="row" onClick={() => { const c = contactMenu; setContactMenu(null); void call('block', { user:c.username, on:!c.blocked }).then(() => refresh(n => n + 1), e => setError(e.message)); }}>{contactMenu.blocked ? tr('رفع مسدودی') : tr('مسدود کردن')}</button>
+          <button className="row danger" onClick={() => { const c = contactMenu; setContactMenu(null); void ask(tr('این مخاطب از فهرست حذف شود؟')).then(ok => ok !== null && call('chatDelete', { ids:[c.id], all:false }).catch(e => setError(e.message))); }}>{tr('حذف مخاطب')}</button>
+        </div>
+      </div>}
     </div>
   );
   if (!me) return <div className="page"><p className="note">{tr(error) || tr('در حال بارگذاری…')}</p></div>;
