@@ -91,7 +91,7 @@ export function UserProfile(p: { id: string; targetUserId?: string; botUserId?: 
   groups?: { id: string; name: string }[]; open?: (id: string) => void; message?: () => void;
   verified?: boolean; banned?: boolean; canManagePhotos?: boolean; bot?: boolean; online?: boolean; hide?: boolean;
   presenceMode?: 'online' | 'offline' | 'dnd'; banner?: string | null; blocked?: boolean;
-  mediaUserId?: string }) {
+  mediaUserId?: string; viewerId?: string }) {
   const [tab, setTab] = useState('media');
   const [muted, setMuted] = useState(list('muted').includes(p.id));
   const [menu, setMenu] = useState(false);
@@ -105,14 +105,22 @@ export function UserProfile(p: { id: string; targetUserId?: string; botUserId?: 
   useEffect(() => {
     if (!p.mediaUserId) return;
     let live = true;
-    setProfileMsgs([]);
-    setMediaLoading(true);
-    call<typeof p.msgs>('userMedia', { userId: p.mediaUserId })
-      .then(data => { if (live) setProfileMsgs(data); })
-      .catch(() => {})
-      .finally(() => { if (live) setMediaLoading(false); });
+    setProfileMsgs(p.msgs);
+    setMediaLoading(false);
+    void (async () => {
+      const cached = p.viewerId ? await readSnapshot<typeof p.msgs>(p.viewerId, 'user-media', p.mediaUserId!) : null;
+      if (live && cached) setProfileMsgs(cached);
+      setMediaLoading(false);
+      try {
+        const data = await call<typeof p.msgs>('userMedia', { userId: p.mediaUserId });
+        if (live) {
+          setProfileMsgs(data);
+          if (p.viewerId) void writeSnapshot(p.viewerId, 'user-media', data, p.mediaUserId!);
+        }
+      } catch { /* Keep the last locally cached media when offline. */ }
+    })();
     return () => { live = false; };
-  }, [p.mediaUserId]);
+  }, [p.mediaUserId, p.viewerId]);
   const official = !!p.bot || (!!p.username && bots.has(p.username));
   const [boss, setBoss] = useState(false);
   useEffect(() => { let live = true; getOwnerStatus().then(value => { if (live) setBoss(value); }); return () => { live = false; }; }, []);
