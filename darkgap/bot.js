@@ -42,17 +42,17 @@ export async function onText(q, me, chat, text, reply) {
       q('select id,username from users where bot order by username')
     ]);
     const lines = [
-      \`👤 کاربران (\${users.length})\`,
-      ...users.map((x, i) => \`\${i + 1}. @\${x.username} | \${x.id}\`),
+      '👤 کاربران (' + users.length + ')',
+      ...users.map((x, i) => (i + 1) + '. @' + x.username + ' | ' + x.id),
       '',
-      \`👥 گروه‌ها (\${groups.length})\`,
-      ...groups.map((x, i) => \`\${i + 1}. \${x.title || 'بدون نام'} | \${x.id}\`),
+      '👥 گروه‌ها (' + groups.length + ')',
+      ...groups.map((x, i) => (i + 1) + '. ' + (x.title || 'بدون نام') + ' | ' + x.id),
       '',
-      \`📢 کانال‌ها (\${channels.length})\`,
-      ...channels.map((x, i) => \`\${i + 1}. \${x.title || 'بدون نام'}\${x.link ? ' (@' + x.link + ')' : ''} | \${x.id}\`),
+      '📢 کانال‌ها (' + channels.length + ')',
+      ...channels.map((x, i) => (i + 1) + '. ' + (x.title || 'بدون نام') + (x.link ? ' (@' + x.link + ')' : '') + ' | ' + x.id),
       '',
-      \`🤖 بات‌ها (\${botAccounts.length})\`,
-      ...botAccounts.map((x, i) => \`\${i + 1}. @\${x.username} | \${x.id}\`)
+      '🤖 بات‌ها (' + botAccounts.length + ')',
+      ...botAccounts.map((x, i) => (i + 1) + '. @' + x.username + ' | ' + x.id)
     ];
     const chunks = [];
     let chunk = '';
@@ -65,7 +65,8 @@ export async function onText(q, me, chat, text, reply) {
     }
     if (chunk) chunks.push(chunk);
     for (let i = 0; i < chunks.length; i++) {
-      await say(q, chat, bot, chunks.length > 1 ? \`فهرست شناسه‌ها (\${i + 1}/\${chunks.length})\n\n\${chunks[i]}\` : chunks[i]);
+      const heading = chunks.length > 1 ? 'فهرست شناسه‌ها (' + (i + 1) + '/' + chunks.length + ')\n\n' : '';
+      await say(q, chat, bot, heading + chunks[i]);
     }
     return [chat];
   }
