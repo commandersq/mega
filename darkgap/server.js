@@ -230,7 +230,7 @@ const roomsFor = async (me, onlyChat = null) => (await q(`with my_chats as (
     where exists(select 1 from sessions z where z.user_id=x.user_id and z.active>now()-interval '30 days')
     group by mb.bot_id
   )
-  select c.id,c.created_at,c.kind,c.title,c.about,c.avatar,c.locked,(select archived from members where chat_id=c.id and user_id=$1) archived,(select closed from members where chat_id=c.id and user_id=$1) closed,c.pinned,(select body from messages where id=c.pinned) pinned_body,c.public,c.link,(select json_agg(json_build_object('user_id',u.id,'role',m.role,'muted',m.muted,'bot',u.bot,'monthly',case when u.bot then coalesce((select monthly from monthly_users where bot_id=u.id),0) end,'denied',m.denied,'read_at',m.read_at,'seen',u.seen,'hide',u.hide,'presence_mode',u.presence_mode,'banner',u.banner,'i_blocked',exists(select 1 from blocks bl where bl.user_id=$1 and bl.blocked=u.id),'blocked_me',exists(select 1 from blocks bl where bl.user_id=u.id and bl.blocked=$1),'profiles',json_build_object('username',u.username,'display',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then 'اکانت بن‌شده' else u.display end,'bio',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.bio end,'avatar',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.avatar end,'name_color',u.name_color,'verified',u.verified,'hide',u.hide,'presence_mode',u.presence_mode,'banned',exists(select 1 from user_bans ub where ub.user_id=u.id))))
+  select c.id,c.created_at,c.kind,c.title,c.about,c.avatar,c.locked,(select archived from members where chat_id=c.id and user_id=$1) archived,(select closed from members where chat_id=c.id and user_id=$1) closed,c.pinned,(select body from messages where id=c.pinned) pinned_body,c.public,c.link,(select json_agg(json_build_object('user_id',u.id,'role',m.role,'muted',m.muted,'bot',u.bot,'monthly',case when u.bot then coalesce((select monthly from monthly_users where bot_id=u.id),0) end,'denied',m.denied,'custom_title',m.custom_title,'read_at',m.read_at,'seen',u.seen,'hide',u.hide,'presence_mode',u.presence_mode,'banner',u.banner,'i_blocked',exists(select 1 from blocks bl where bl.user_id=$1 and bl.blocked=u.id),'blocked_me',exists(select 1 from blocks bl where bl.user_id=u.id and bl.blocked=$1),'profiles',json_build_object('username',u.username,'display',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then 'اکانت بن‌شده' else u.display end,'bio',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.bio end,'avatar',case when exists(select 1 from user_bans ub where ub.user_id=u.id) then null else u.avatar end,'name_color',u.name_color,'verified',u.verified,'hide',u.hide,'presence_mode',u.presence_mode,'banned',exists(select 1 from user_bans ub where ub.user_id=u.id))))
     from members m join users u on u.id=m.user_id where m.chat_id=c.id) members,
     (select json_build_object('body',body,'at',created_at) from messages where chat_id=c.id and created_at>(select gone from members where chat_id=messages.chat_id and user_id=$1) and not exists(select 1 from hidden h where h.message_id=messages.id and h.user_id=$1) order by created_at desc limit 1) last,
     (select count(*)::int from messages x join members me on me.chat_id=x.chat_id and me.user_id=$1 where x.chat_id=c.id and x.sender<>$1 and x.created_at>me.read_at) unread
@@ -248,6 +248,16 @@ const api = {
     if ((await role(chat, me)).role !== 'owner' || !['delete', 'invite', 'kick', 'ban', 'mute', 'info', 'pin'].includes(perm)) throw new Bad('مجاز نیست');
     await q("update members set denied=case when $4 then array_remove(denied,$3) else array_append(array_remove(denied,$3),$3) end where chat_id=$1 and user_id=$2 and role='admin'", [chat, user, perm, !!on]);
     await log(chat, me, (on ? 'allow ' : 'deny ') + perm, user); await notify(chat);
+  },
+  async adminTitle(me, { chat, user, title }) {
+    if ((await role(chat, me)).role !== 'owner') throw new Bad('مجاز نیست');
+    const [target] = await q("select role from members where chat_id=$1 and user_id=$2", [chat, user]);
+    if (!target || target.role !== 'admin') throw new Bad('فقط برای مدیر گروه قابل تنظیم است');
+    const clean = String(title || '').trim().slice(0,30) || null;
+    await q('update members set custom_title=$3 where chat_id=$1 and user_id=$2', [chat, user, clean]);
+    await log(chat, me, 'admin title', user);
+    await notify(chat);
+    return { title: clean };
   },
   async audit(me, { chat }) {
     if ((await role(chat, me)).role === 'member') throw new Bad('مجاز نیست');
