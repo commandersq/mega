@@ -695,13 +695,15 @@ const api = {
         if (!info.isFile() || !info.size) throw new Error('Converter produced an empty GIF');
         const gifBytes = await readFile(output);
         const gifHash = createHash('sha256').update(gifBytes).digest('hex');
-        await db.query('begin');
+        const client = await db.connect();
         try {
-          await q("insert into files(id,owner,size,name,done,attached) values($1,$2,$3,'gif.gif',true,true)", [outputId, targetBot.id, info.size]);
-          await q('insert into file_blobs(file_id,data,sha256) values($1,$2,$3)', [outputId, gifBytes, gifHash]);
-          await q("insert into messages(chat_id,sender,body,file_id,file_name,size) values($1,$2,'GIF',$3,'gif.gif',$4)", [a.chat, targetBot.id, outputId, info.size]);
-          await db.query('commit');
-        } catch (error) { await db.query('rollback'); throw error; }
+          await client.query('begin');
+          await client.query("insert into files(id,owner,size,name,done,attached) values($1,$2,$3,'gif.gif',true,true)", [outputId, targetBot.id, info.size]);
+          await client.query('insert into file_blobs(file_id,data,sha256) values($1,$2,$3)', [outputId, gifBytes, gifHash]);
+          await client.query("insert into messages(chat_id,sender,body,file_id,file_name,size) values($1,$2,'GIF',$3,'gif.gif',$4)", [a.chat, targetBot.id, outputId, info.size]);
+          await client.query('commit');
+        } catch (error) { await client.query('rollback'); throw error; }
+        finally { client.release(); }
         await q('delete from files where id=$1', [f.id]);
         await unlink(input).catch(() => {});
         await q('delete from bot_state where user_id=$1', [me]);
