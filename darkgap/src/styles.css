@@ -345,3 +345,14 @@ nav{animation:tabin .28s ease-out}
 .channel-meta{white-space:nowrap;flex-wrap:nowrap;gap:8px}
 .channel-views{display:inline-flex;align-items:center;gap:3px;color:var(--mute);font-variant-numeric:tabular-nums}
 .re{display:inline-flex;align-items:center;gap:3px;margin-inline-start:5px;padding:2px 6px;border-radius:10px;background:#8882;font-size:12px}
+
+
+/* Telegram-like group message rows */
+.group-line{flex-direction:row;align-items:flex-end;justify-content:flex-start;gap:7px;direction:ltr}
+.group-line:has(article.mine){justify-content:flex-end}
+.group-line article{max-width:min(82%,520px);min-width:0}
+.group-avatar{width:34px;height:34px;flex:0 0 34px;border-radius:50%;object-fit:cover;display:grid;place-items:center;color:#fff;font-size:14px;font-style:normal;font-weight:700;user-select:none}
+article .who{display:block;margin:0 0 4px;font-size:13px;line-height:1.35}
+.message-reply{display:grid;gap:3px;margin:2px 0 7px;padding:5px 9px;border-inline-start:3px solid #35bde0;border-radius:4px;background:#8882;min-width:0}
+.message-reply b{font-size:12px;color:#35bde0}
+.message-reply span{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
