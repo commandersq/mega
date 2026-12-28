@@ -27,7 +27,7 @@ async function getToken() {
     request.onerror = () => { db.close(); reject(request.error); };
   });
 }
-const PAYAM_WORKER_VERSION = 'payam-2026-12-28-2';
+const PAYAM_WORKER_VERSION = 'payam-2026-12-28-3';
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 self.addEventListener('message', event => {
