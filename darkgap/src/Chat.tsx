@@ -146,14 +146,15 @@ export default function Chat({ me }: { me: string }) {
       })) })));
     };
     const wake = () => { if (!document.hidden) { if (!socket.connected) socket.connect(); load(); } };
-    const up = () => { setOnline(true); load(); }, down = () => setOnline(false);
+    const ready = () => load();
+    const up = () => setOnline(true), down = () => setOnline(false);
     load();
-    socket.on('changed', load).on('room-changed', onRoomChanged).on('presence', onPresence).on('connect', up).on('disconnect', down);
+    socket.on('changed', load).on('room-changed', onRoomChanged).on('presence', onPresence).on('ready', ready).on('connect', up).on('disconnect', down);
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
     return () => {
       clearTimeout(timer);
-      socket.off('changed', load).off('room-changed', onRoomChanged).off('presence', onPresence).off('connect', up).off('disconnect', down);
+      socket.off('changed', load).off('room-changed', onRoomChanged).off('presence', onPresence).off('ready', ready).off('connect', up).off('disconnect', down);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('online', wake);
     };
