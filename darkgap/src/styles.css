@@ -261,7 +261,8 @@ nav{animation:tabin .28s ease-out}
 .avatar-presence>.av{display:block}
 .presence-dot{position:absolute;right:0;bottom:0;width:11px;height:11px;border:2px solid var(--panel);border-radius:50%;display:inline-block;background:#9298a5;box-shadow:0 0 0 1px #0002}
 .presence-dot.online{background:#35c979;box-shadow:0 0 7px #35c97988}
-.presence-dot.offline{background:#9298a5;box-shadow:none}
+.presence-dot.offline{background:#9298a5!important;box-shadow:none!important}
+.presence-dot.dnd{background:#e53945!important;box-shadow:0 0 7px #e5394588!important}
 .presence-dot.dnd{background:#e53945;box-shadow:0 0 7px #e5394588}
 .profile-banner{height:116px;min-height:116px;margin:12px 0 0;border-radius:20px;position:relative;overflow:hidden;background:linear-gradient(115deg,#202328 0%,#343a42 42%,#651f2b 100%);background-size:cover;background-position:center}
 .profile-banner::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,#00000008,#00000042);pointer-events:none}
