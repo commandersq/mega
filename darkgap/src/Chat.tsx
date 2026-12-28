@@ -158,7 +158,7 @@ export default function Chat({ me }: { me: string }) {
     const onNewMessage = (event: { chat: string; message: Msg }) => {
       if (!event?.chat || !event.message) return;
       const message = event.message;
-      setRooms(old => old.map(r => r.id === event.chat ? { ...r, last: { body: message.body || message.file_name || 'رسانه', at: message.created_at } } : r));
+      setRooms(old => old.map(r => r.id === event.chat ? { ...r, last: { body: message.body || message.file_name || 'رسانه', at: message.created_at }, unread: event.chat === current.current ? 0 : message.sender === me ? r.unread : r.unread + 1 } : r));
       if (event.chat !== current.current) return;
       setMsgs(old => {
         const nonceIndex = message.client_nonce ? old.findIndex(m => m.client_nonce === message.client_nonce) : -1;
