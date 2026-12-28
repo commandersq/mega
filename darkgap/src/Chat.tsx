@@ -5,6 +5,7 @@ import raw from './emoji.txt?raw';
 import { tr, lang } from './i18n';
 import { useCallback, useEffect, useRef, useState, FormEvent } from 'react';
 import { call, socket } from './api';
+import { readSnapshot, writeSnapshot, clearUserSnapshots } from './storage';
 import { ask, copy } from './dialog';
 import { Editor, Channel } from './Make';
 import Rich from './Rich';
@@ -92,20 +93,35 @@ export default function Chat({ me }: { me: string }) {
   current.current = active;
 
   const fail = (e: Error) => setError(e.message);
-  const loadRooms = useCallback(async () => { await call<Room[]>('rooms').then(list => { for (const r of list) for (const m of r.members) if (m.bot) bots.add(m.profiles.username); setRooms(list); }, fail); }, []);
+  const loadRooms = useCallback(async () => {
+    const cached = await readSnapshot<Room[]>(me, 'rooms');
+    if (cached?.length) setRooms(old => old.length ? old : cached);
+    try {
+      const list = await call<Room[]>('rooms');
+      for (const r of list) for (const m of r.members) if (m.bot) bots.add(m.profiles.username);
+      setRooms(list);
+      void writeSnapshot(me, 'rooms', list);
+    } catch (e) { if (!cached?.length) fail(e as Error); }
+  }, [me]);
   const loadRoom = useCallback(async (id: string) => {
     if (!id) return;
+    const cached = await readSnapshot<Room>(me, 'room', id);
+    if (cached) setRooms(old => old.some(r => r.id === id) ? old : [cached, ...old]);
     try {
       const updated = await call<Room | null>('room', { chat: id });
       if (!updated) { setRooms(old => old.filter(r => r.id !== id)); return; }
       for (const member of updated.members) if (member.bot) bots.add(member.profiles.username);
+      void writeSnapshot(me, 'room', updated, id);
       setRooms(old => [updated, ...old.filter(r => r.id !== id)].sort((a, b) =>
         Date.parse(b.last?.at || b.created_at) - Date.parse(a.last?.at || a.created_at)));
-    } catch (e) { fail(e as Error); }
-  }, []);
+    } catch (e) { if (!cached) fail(e as Error); }
+  }, [me]);
   const loadMsgs = useCallback(async () => {
     const id = current.current;
-    if (id) await call<Msg[]>('msgs', { chat: id }).then(d => {
+    if (!id) return;
+    const cached = await readSnapshot<Msg[]>(me, 'messages', id);
+    if (cached && id === current.current) setMsgs(old => old.length ? old : cached);
+    await call<Msg[]>('msgs', { chat: id }).then(d => {
       if (id !== current.current) return;
       setMsgs(old => {
         const keep = new Set(d.map(m => m.id));
@@ -113,8 +129,9 @@ export default function Chat({ me }: { me: string }) {
         return d;
       });
       setError('');
-    }, fail);
-  }, []);
+      void writeSnapshot(me, 'messages', d, id);
+    }, e => { if (!cached?.length) fail(e as Error); });
+  }, [me]);
   useEffect(() => {
     const token = localStorage.getItem('dg');
     if (token) navigator.serviceWorker?.ready.then(reg => reg.active?.postMessage({ type: 'DG_AUTH', token })).catch(() => {});
@@ -281,7 +298,7 @@ export default function Chat({ me }: { me: string }) {
     return { username:m.profiles.username, name:name(r), pic:avatar(name(r),photo(r)),
       open:() => { setPage('chats'); pick(r.id); } };
   });
-  const logout = () => call('logout').finally(() => { localStorage.removeItem('dg'); location.reload(); });
+  const logout = () => call('logout').finally(() => { void clearUserSnapshots(me); localStorage.removeItem('payam:last-user'); localStorage.removeItem('dg'); location.reload(); });
   const channelReadOnly = !owner && (room?.kind === 'channel' || (room?.kind === 'group' && (room.locked || !!myRole?.muted)));
   const shown = msgs.filter(m => m.body.toLowerCase().includes(query.toLowerCase()));
 
