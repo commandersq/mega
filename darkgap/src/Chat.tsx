@@ -263,9 +263,8 @@ export default function Chat({ me }: { me: string }) {
   async function openGifPicker() {
     setGifOpen(true); setGifLoading(true);
     try {
-      const saved = await call<{ file_id: string; file_name: string }[]>('myGifs');
-      const items = await Promise.all(saved.map(async g => ({ ...g, url: await call<string>('gifLink', { file_id: g.file_id }) })));
-      setGifs(items);
+      const saved = await call<{ file_id: string; file_name: string; url: string }[]>('myGifs');
+      setGifs(saved);
     } catch (e) { fail(e as Error); }
     finally { setGifLoading(false); }
   }
