@@ -29,7 +29,7 @@ export default function Group({ room, me, edit, profile, close }: { room: Room; 
   useEffect(() => { setBanned(null); setMenu(''); setTab('members'); setSearch(''); setNotifications(!localStorage.getItem('muted')?.split(',').filter(Boolean).includes(room.id)); }, [room.id]);
   const toggleNotifications = () => { const muted = localStorage.getItem('muted')?.split(',').filter(Boolean) || []; const next = muted.includes(room.id) ? muted.filter(id => id !== room.id) : [...muted, room.id]; localStorage.setItem('muted', next.join(',')); setNotifications(!next.includes(room.id)); };
   const item = (label: string, action: string, user: string) => <button onClick={() => { setSelected(null); act('moderate', { user, action }); }}>{tr(label)}</button>;
-  const saveAccess = async () => { if (!access) return; setSaving(true); try { await call('adminTitle', { chat: room.id, user: access.user_id, title: nick }); await call('changed', { chat: room.id }).catch(() => {}); setAccess(null); setSelected(null); setError(''); } catch (e: any) { setError(e.message || 'خطا'); } finally { setSaving(false); } };
+  const saveAccess = async () => { if (!access) return; setSaving(true); try { await call('adminTitle', { chat: room.id, user: access.user_id, title: nick }); setAccess(null); setSelected(null); setError(''); } catch (e: any) { setError(e.message || 'خطا'); } finally { setSaving(false); } };
   const filtered = useMemo(() => room.members.filter(m => (m.profiles.display || m.profiles.username).toLowerCase().includes(search.toLowerCase())), [room.members, search]);
   const admins = room.members.filter(m => m.role !== 'member');
   const memberRow = (m: M) => <div key={m.user_id} className="group-profile-member-wrap">
