@@ -726,10 +726,10 @@ const api = {
         await notify(a.chat, targetBot.id, true, 'GIF آماده شد');
       } catch (error) {
         console.error('GIF conversion failed:', { name:f.name, size:f.size, inputExists:await stat(input).then(()=>true,()=>false), error:error?.stack || error?.message || String(error) });
-        await q('delete from files where id=$1', [f.id]).catch(() => {});
-        await unlink(input).catch(() => {});
-        await q('delete from files where id=$1', [outputId]).catch(() => {});
-        await unlink(output).catch(() => {});
+        const [removedInput] = await q('delete from files where id=$1 and not attached returning id', [f.id]).catch(() => []);
+        if (removedInput) await unlink(input).catch(() => {});
+        const [removedOutput] = await q('delete from files where id=$1 and not attached returning id', [outputId]).catch(() => []);
+        if (removedOutput) await unlink(output).catch(() => {});
         await failReply('تبدیل به GIF انجام نشد. فایل احتمالاً خراب است یا کُدک آن پشتیبانی نمی‌شود؛ فایل JPG، PNG، WEBP یا MP4 استاندارد را امتحان کن.');
       }
       return;
