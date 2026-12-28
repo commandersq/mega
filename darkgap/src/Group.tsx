@@ -6,7 +6,7 @@ import { ask } from './dialog';
 import { Channel } from './Make';
 import { Badge } from './Badge';
 
-type M = { denied: string[]; user_id: string; role: string; muted: boolean; online?: boolean; seen?: string | null; profiles: { username: string; display?: string | null; avatar?: string | null; verified?: boolean; name_color?: string } };
+type M = { denied: string[]; user_id: string; role: string; muted: boolean; custom_title?: string | null; online?: boolean; seen?: string | null; profiles: { username: string; display?: string | null; avatar?: string | null; verified?: boolean; name_color?: string } };
 type Room = { id: string; kind: string; title: string | null; avatar: string | null; about: string | null; locked: boolean; public: boolean; link: string | null; count: number; members: M[] };
 export default function Group({ room, me, edit, profile, close }: { room: Room; me: string; edit: () => void; profile: (u: string) => void; close: () => void }) {
   const [menu, setMenu] = useState('');
@@ -14,6 +14,10 @@ export default function Group({ room, me, edit, profile, close }: { room: Room; 
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'members' | 'link'>('members');
   const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState<M | null>(null);
+  const [access, setAccess] = useState<M | null>(null);
+  const [nick, setNick] = useState('');
+  const [saving, setSaving] = useState(false);
   const [notifications, setNotifications] = useState(() => !localStorage.getItem('muted')?.split(',').filter(Boolean).includes(room.id));
   const role = room.members.find(m => m.user_id === me)?.role;
   const owner = role === 'owner', admin = owner || role === 'admin', group = room.kind === 'group';
@@ -23,25 +27,33 @@ export default function Group({ room, me, edit, profile, close }: { room: Room; 
   const load = () => call<{ id: string; username: string }[]>('banned', { chat: room.id }).then(setBanned, e => setError(e.message));
   useEffect(() => { setBanned(null); setMenu(''); setTab('members'); setSearch(''); setNotifications(!localStorage.getItem('muted')?.split(',').filter(Boolean).includes(room.id)); }, [room.id]);
   const toggleNotifications = () => { const muted = localStorage.getItem('muted')?.split(',').filter(Boolean) || []; const next = muted.includes(room.id) ? muted.filter(id => id !== room.id) : [...muted, room.id]; localStorage.setItem('muted', next.join(',')); setNotifications(!next.includes(room.id)); };
-  const item = (label: string, action: string, user: string) => <button onClick={() => act('moderate', { user, action })}>{tr(label)}</button>;
+  const item = (label: string, action: string, user: string) => <button onClick={() => { setSelected(null); act('moderate', { user, action }); }}>{tr(label)}</button>;
+  const saveAccess = async () => { if (!access) return; setSaving(true); try { await call('adminTitle', { chat: room.id, user: access.user_id, title: nick }); await call('changed', { chat: room.id }).catch(() => {}); setAccess(null); setSelected(null); setError(''); } catch (e: any) { setError(e.message || 'خطا'); } finally { setSaving(false); } };
   const filtered = useMemo(() => room.members.filter(m => (m.profiles.display || m.profiles.username).toLowerCase().includes(search.toLowerCase())), [room.members, search]);
   const admins = room.members.filter(m => m.role !== 'member');
   const memberRow = (m: M) => <div key={m.user_id} className="group-profile-member-wrap">
-    <div className="group-profile-member">
-      <button className="group-profile-member-main" onClick={() => profile(m.profiles.username)}>
+    <button className="group-profile-member" onClick={() => setSelected(m)}>
+      <span className="group-profile-member-main">
         {m.profiles.avatar ? <img src={m.profiles.avatar} alt="" /> : <i style={{ background:m.profiles.name_color || '#777' }}>{(m.profiles.display || m.profiles.username)[0]?.toUpperCase()}</i>}
-        <span><b>{m.profiles.display || m.profiles.username}<Badge user={m.profiles.username} verified={m.profiles.verified} /></b><small>{m.online ? tr('آنلاین') : m.role === 'bot' ? tr('ربات') : tr('آخرین بازدید')}</small></span>
-      </button>
+        <span><b>{m.profiles.display || m.profiles.username}<Badge user={m.profiles.username} verified={m.profiles.verified} />{m.custom_title && <em className="group-member-nick">{m.custom_title}</em>}</b><small>{m.online ? tr('آنلاین') : m.role === 'bot' ? tr('ربات') : tr('آخرین بازدید')}</small></span>
+      </span>
       <span className="group-profile-role">{m.role === 'owner' ? tr('مالک') : m.role === 'admin' ? tr('ادمین') : m.role === 'bot' ? tr('ربات') : ''}</span>
-      {admin && m.user_id !== me && m.role !== 'owner' && (owner || m.role === 'member') && <button className="group-profile-more" aria-label="more" onClick={() => setMenu(menu === m.user_id ? '' : m.user_id)}><MoreVertical size={19} /></button>}
-    </div>
-    {menu === m.user_id && <div className="modmenu">
-      {owner && (m.role === 'admin' ? item('برداشتن ادمین', 'unadmin', m.user_id) : item('ادمین کردن', 'admin', m.user_id))}
-      {group && m.role === 'member' && (m.muted ? item('باز کردن ارسال', 'unmute', m.user_id) : item('بستن ارسال', 'mute', m.user_id))}
-      {owner && m.role === 'admin' && perms.map(([k, label]) => <button key={k} onClick={() => act('setPerm', { user: m.user_id, perm: k, on: m.denied.includes(k) })}>{m.denied.includes(k) ? '○' : '●'} {tr(label)}</button>)}
-      {item('حذف عضو', 'kick', m.user_id)}{item('بن کردن', 'ban', m.user_id)}
-    </div>}
+    </button>
   </div>;
+  if (access) return <div className="page over group-profile-page">
+    <div className="group-profile-top"><button className="round" onClick={() => setAccess(null)}><ArrowRight /></button><span>{tr('دسترسی ادمین')}</span><span /></div>
+    <div className="admin-access-user">{access.profiles.avatar ? <img src={access.profiles.avatar} alt="" /> : <i style={{background:access.profiles.name_color || '#777'}}>{access.profiles.username[0]?.toUpperCase()}</i>}<div><b>{access.profiles.display || access.profiles.username}</b><small>{access.role === 'bot' ? tr('ربات') : tr('ادمین')}</small></div></div>
+    <section className="admin-access-nick"><label>{tr('عنوان اختصاصی')}</label><input maxLength={30} value={nick} onChange={e => setNick(e.target.value)} placeholder={tr('عنوان دلخواه را وارد کنید...')} /><div><span>{tr('این عنوان کنار نام نمایش داده می‌شود.')}</span><b>{nick.length}/30</b></div></section>
+    <section className="admin-access-perms">{[['delete','حذف پیام‌ها'],['invite','افزودن اعضا'],['kick','حذف اعضا'],['ban','مسدودسازی اعضا'],['mute','محدودکردن ارسال'],['info','تغییر اطلاعات گروه'],['pin','سنجاق پیام']].map(([key,label]) => <button key={key} onClick={() => { const on=access.denied.includes(key); void call('setPerm',{chat:room.id,user:access.user_id,perm:key,on}).then(()=>setAccess({...access,denied:on?access.denied.filter(x=>x!==key):[...access.denied,key]}),e=>setError(e.message)); }}><b>{tr(label)}</b><span className={'group-toggle'+(!access.denied.includes(key)?' on':'')}>{!access.denied.includes(key) ? '✓' : ''}</span></button>)}</section>
+    <div className="admin-access-save"><button className="primary" disabled={saving} onClick={saveAccess}>{saving ? tr('در حال ذخیره...') : tr('ذخیره تغییرات')}</button></div>
+  </div>;
+  if (selected) return <div className="group-member-actions-backdrop" onClick={() => setSelected(null)}><div className="group-member-actions" onClick={e => e.stopPropagation()}>
+    <button onClick={() => { profile(selected.profiles.username); setSelected(null); }}>{tr('مشاهده پروفایل')}</button>
+    {selected.role === 'admin' && owner && <button onClick={() => { setNick(selected.custom_title || ''); setAccess(selected); setSelected(null); }}>{tr('ویرایش دسترسی')}</button>}
+    {selected.role === 'member' && owner && <button onClick={() => item('ادمین کردن','admin',selected.user_id)}>{tr('افزودن به مدیران')}</button>}
+    {selected.role === 'admin' && owner && <button onClick={() => item('حذف از مدیران','unadmin',selected.user_id)}>{tr('حذف از مدیران گروه')}</button>}
+    {selected.role !== 'owner' && (owner || selected.role === 'member') && <button className="danger" onClick={() => item('حذف از گروه','kick',selected.user_id)}>{tr('حذف از گروه')}</button>}
+  </div></div>;
   const link = room.link ? '@' + room.link : tr('لینک خصوصی');
   return <div className="page over group-profile-page">
     <div className="group-profile-top"><button className="round" aria-label={tr('بازگشت')} onClick={close}><ArrowRight /></button><span>{tr('اطلاعات گروه')}</span><button className="round" aria-label={tr('منو')} onClick={() => setMenu(menu === 'room' ? '' : 'room')}><MoreVertical /></button></div>
