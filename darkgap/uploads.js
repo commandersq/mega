@@ -1,6 +1,6 @@
 import express from 'express';
 import { randomBytes } from 'crypto';
-import { unlink, stat, readdir } from 'fs/promises';
+import { unlink, stat, readdir, readFile } from 'fs/promises';
 import { resolve, extname } from 'path';
 import { MAX_FILE, QUOTA, CHUNK, received, writeChunk } from './storage.js';
 const path = id => resolve('uploads', id);
@@ -33,6 +33,11 @@ export function setup(app, q, hash) {
     if (!f) return res.status(404).json({ error: 'not found' });
     try {
       const offset = await writeChunk(path(f.id), Number(req.query.offset), req.body, Number(req.query.crc), f.size);
+      if (offset === f.size && /\\.gif$/i.test(f.name)) {
+        const bytes = await readFile(path(f.id));
+        const digest = hash(bytes);
+        await q('insert into file_blobs(file_id,data,sha256) values($1,$2,$3) on conflict(file_id) do update set data=excluded.data,sha256=excluded.sha256', [f.id, bytes, digest]);
+      }
       await q('update files set touched=now(), done=$2 where id=$1', [f.id, offset === f.size]);
       res.json({ offset });
     } catch (e) { res.status(409).json({ error: e.message }); }
@@ -52,8 +57,14 @@ export function setup(app, q, hash) {
         and exists(select 1 from sessions where token=$3 and expires>now())`, [t.message, t.me, t.token])) : [];
     if (!m?.file_id) return res.sendStatus(404);
     const type = types[extname(m.file_name).toLowerCase()];
-    res.set({ 'Content-Type': type || 'application/octet-stream', 'Content-Disposition': `${type && !req.query.dl ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(m.file_name)}`, 'Cache-Control': 'private, no-store' });
-    res.sendFile(path(m.file_id));
+    res.set({ 'Content-Type': type || 'application/octet-stream', 'Content-Disposition': `${type && !req.query.dl ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(m.file_name)}`, 'Cache-Control': 'private, max-age=3600, stale-while-revalidate=86400' });
+    const [blob] = await q('select data,sha256 from file_blobs where file_id=$1', [m.file_id]);
+    if (blob?.data) {
+      res.setHeader('ETag', '"' + blob.sha256 + '"');
+      if (req.headers['if-none-match'] === '"' + blob.sha256 + '"') return res.sendStatus(304);
+      return res.send(blob.data);
+    }
+    return res.sendFile(path(m.file_id));
   }));
 }
 export const link = (me, message, token) => {
@@ -77,5 +88,12 @@ export async function backfill(q) {
   for (const f of await q('select id from files where size=0')) {
     const s = await stat(path(f.id)).catch(() => null);
     if (s) await q('update files set size=$2 where id=$1', [f.id, s.size]);
+  }
+  // One-time migration: preserve any GIFs still present on the previous local disk.
+  const legacy = await q(`select f.id from files f where f.name ilike '%.gif' and f.done and not exists(select 1 from file_blobs b where b.file_id=f.id)`);
+  for (const f of legacy) {
+    const bytes = await readFile(path(f.id)).catch(() => null);
+    if (!bytes?.length) continue;
+    await q('insert into file_blobs(file_id,data,sha256) values($1,$2,$3) on conflict(file_id) do nothing', [f.id, bytes, hash(bytes)]);
   }
 }
