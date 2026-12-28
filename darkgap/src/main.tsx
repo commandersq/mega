@@ -6,6 +6,7 @@ import { tr, lang } from './i18n';
 import { useEffect, useState, FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { socket } from './api';
+import { rememberUser, rememberedUser } from './storage';
 import { Dialog } from './dialog';
 import Chat from './Chat';
 import './styles.css';
@@ -111,7 +112,7 @@ function App() {
   const [me, setMe] = useState('');
   const [checkingSession, setCheckingSession] = useState(() => !!localStorage.getItem('dg'));
   useEffect(() => {
-    socket.on('me', (id: string) => { setMe(id); setCheckingSession(false); });
+    socket.on('me', (id: string) => { rememberUser(id); setMe(id); setCheckingSession(false); });
     socket.on('disconnect', reason => { if (reason === 'io server disconnect') socket.connect(); });
     socket.on('connect_error', e => {
       if (e.message === 'unauthorized') localStorage.removeItem('dg');
@@ -136,5 +137,5 @@ function App() {
   if (checkingSession) return <div className="payam-startup"><b>پیام</b><span>در حال آماده‌سازی گفتگوها…</span></div>;
   return <Auth />;
 }
-navigator.serviceWorker?.register('/sw.js').catch(() => {});
+navigator.serviceWorker?.register('/sw.js').catch(() => {});\nif (navigator.storage?.persist) navigator.storage.persist().catch(() => false);
 createRoot(document.getElementById('root')!).render(<><App /><InstallApp /><Dialog /></>);
