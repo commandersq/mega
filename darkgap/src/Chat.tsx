@@ -86,7 +86,7 @@ export default function Chat({ me }: { me: string }) {
   const [pulled, setPulled] = useState(false);
   const startY = useRef(0);
   const [kb, setKb] = useState(false);
-  const [online, setOnline] = useState(true);
+  const [connectionStatus, setConnectionStatus] = useState<'connecting' | 'connected' | 'offline' | 'hidden'>(() => socket.connected ? 'hidden' : 'connecting');
   const current = useRef('');
   const end = useRef<HTMLDivElement>(null);
   current.current = active;
@@ -147,14 +147,20 @@ export default function Chat({ me }: { me: string }) {
     };
     const wake = () => { if (!document.hidden) { if (!socket.connected) socket.connect(); load(); } };
     const ready = () => load();
-    const up = () => setOnline(true), down = () => setOnline(false);
+    let connectedTimer = 0;
+    const up = () => { setConnectionStatus('connected'); window.clearTimeout(connectedTimer); connectedTimer = window.setTimeout(() => setConnectionStatus('hidden'), 1450); };
+    const down = () => { window.clearTimeout(connectedTimer); setConnectionStatus('offline'); };
+    const retrying = () => setConnectionStatus('connecting');
     load();
-    socket.on('changed', load).on('room-changed', onRoomChanged).on('presence', onPresence).on('ready', ready).on('connect', up).on('disconnect', down);
+    socket.on('changed', load).on('room-changed', onRoomChanged).on('presence', onPresence).on('ready', ready).on('connect', up).on('disconnect', down).on('connect_error', retrying);
+    socket.io.on('reconnect_attempt', retrying);
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
     return () => {
       clearTimeout(timer);
-      socket.off('changed', load).off('room-changed', onRoomChanged).off('presence', onPresence).off('ready', ready).off('connect', up).off('disconnect', down);
+      socket.off('changed', load).off('room-changed', onRoomChanged).off('presence', onPresence).off('ready', ready).off('connect', up).off('disconnect', down).off('connect_error', retrying);
+      socket.io.off('reconnect_attempt', retrying);
+      window.clearTimeout(connectedTimer);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('online', wake);
     };
@@ -357,7 +363,7 @@ export default function Chat({ me }: { me: string }) {
         {gifLoading ? <p className="note">{tr('در حال بارگذاری…')}</p> : gifs.length ? <div className="gif-grid">{gifs.map(g => <button key={g.file_id} onClick={() => sendSavedGif(g.file_id)}><img src={g.url} alt={g.file_name} /></button>)}</div> : <p className="note">{tr('هنوز گیفی ذخیره نکرده‌اید')}</p>}
         <button className="primary gif-add" onClick={addNewGif}>{tr('افزودن گیف جدید')}</button>
       </div></div>}
-      {!online && <div className="offline">{tr('در حال اتصال…')}</div>}
+      {connectionStatus !== 'hidden' && <div className={'connection-status' + (connectionStatus === 'connected' ? ' connected' : '')} role="status"><MessageCircle size={17} />{connectionStatus === 'connected' ? tr('متصل') : connectionStatus === 'offline' ? tr('اتصال برقرار نشد') : tr('در حال اتصال…')}</div>}
       <main>
         {!room ? <p className="empty">{tr('یک گفتگو را انتخاب کنید')}</p> : <>
           <header>
