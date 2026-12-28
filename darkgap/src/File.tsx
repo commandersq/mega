@@ -20,17 +20,22 @@ export default function Attachment(p: Props) {
 function Media({ id, name, size }: Props) {
   const [url, setUrl] = useState('');
   const [expanded, setExpanded] = useState(false);
+  const [retried, setRetried] = useState(false);
+  const [broken, setBroken] = useState(false);
   const gif = /\.gif$/i.test(name);
   const [go, setGo] = useState(gif || !localStorage.getItem('manual'));
   const image = /\.(png|jpe?g|gif|webp)$/i.test(name);
   const video = /\.(mp4|webm|mov|m4v)$/i.test(name);
   useEffect(() => { if (go) getMediaLink(id).then(setUrl, () => {}); }, [id, go]);
-  if (!url) return gif ? <div className="media-loading" aria-label={name}><span className="media-loading-shimmer" /></div>
+  if (!url || broken) return gif ? <button className="media-loading" aria-label={name} onClick={() => { setBroken(false); setRetried(false); setUrl(''); setGo(true); }}><span className="media-loading-shimmer" />{broken ? 'GIF · برای بارگذاری دوباره بزنید' : null}</button>
     : <button className="media-load" onClick={() => setGo(true)}>{name} · {tr('برای بارگذاری بزنید')}</button>;
   return (
     <div className="media-attachment">
       {image && <div className="media-visual">
-        <img src={url} alt={name} loading="lazy" onClick={() => setExpanded(true)} />
+        <img src={url} alt={name} loading="lazy" onError={() => {
+          if (!retried) { setRetried(true); mediaLinkCache.delete(id); getMediaLink(id).then(setUrl).catch(() => setBroken(true)); }
+          else setBroken(true);
+        }} onClick={() => setExpanded(true)} />
         {/\.gif$/i.test(name) && <span className="media-kind">GIF</span>}
         <a className="media-download" href={url + '?dl=1'} download={name} aria-label={tr('دانلود')} title={tr('دانلود')}><Download size={18} /></a>
       </div>}
