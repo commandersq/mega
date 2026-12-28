@@ -15,7 +15,7 @@ try:
 except Exception:
     pass
 
-MAX_EDGE = 480
+MAX_EDGE = 360
 MAX_FRAMES = 120
 MAX_DURATION_MS = 10_000
 
