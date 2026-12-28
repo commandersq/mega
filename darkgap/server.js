@@ -542,7 +542,8 @@ const api = {
         returning message_id
       )
       select visible.*,
-        (select count(*)::int from message_views v where v.message_id=visible.id) as view_count
+        ((select count(*)::int from message_views v where v.message_id=visible.id)
+          + (select count(*)::int from recorded r where r.message_id=visible.id)) as view_count
       from visible order by visible.created_at desc`, [a.chat, me])).reverse();
     }
     return (await q('select *,0::int as view_count from messages where chat_id=$1 and created_at>(select gone from members where chat_id=messages.chat_id and user_id=$2) and not exists(select 1 from hidden h where h.message_id=messages.id and h.user_id=$2) order by created_at desc limit 200', [a.chat, me])).reverse();
