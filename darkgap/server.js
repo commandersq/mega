@@ -204,7 +204,7 @@ const makeGif = async (input, output, filename) => {
   if (!VIDEO_EXT.test(filename)) throw new Error('Unsupported media extension');
   await runMediaProcess('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', input, '-t', '10',
-    '-filter_complex', '[0:v]fps=12,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer',
+    '-filter_complex', '[0:v]fps=10,scale=360:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer',
     '-an', '-loop', '0', '-f', 'gif', output
   ], 'FFmpeg video conversion');
 };
@@ -690,22 +690,37 @@ const api = {
       try {
         const inputInfo = await stat(input);
         if (!inputInfo.isFile() || inputInfo.size !== Number(f.size)) throw new Error('Uploaded media is missing or incomplete');
-        await makeGif(input, output, f.name);
-        const info = await stat(output);
-        if (!info.isFile() || !info.size) throw new Error('Converter produced an empty GIF');
-        const gifBytes = await readFile(output);
-        const gifHash = createHash('sha256').update(gifBytes).digest('hex');
-        const client = await db.connect();
-        try {
-          await client.query('begin');
-          await client.query("insert into files(id,owner,size,name,done,attached) values($1,$2,$3,'gif.gif',true,true)", [outputId, targetBot.id, info.size]);
-          await client.query('insert into file_blobs(file_id,data,sha256) values($1,$2,$3)', [outputId, gifBytes, gifHash]);
-          await client.query("insert into messages(chat_id,sender,body,file_id,file_name,size) values($1,$2,'GIF',$3,'gif.gif',$4)", [a.chat, targetBot.id, outputId, info.size]);
-          await client.query('commit');
-        } catch (error) { await client.query('rollback'); throw error; }
-        finally { client.release(); }
-        await q('delete from files where id=$1', [f.id]);
-        await unlink(input).catch(() => {});
+        if (/\.gif$/i.test(f.name)) {
+          // A GIF uploaded by the user is already a GIF: keep the original bytes and frames.
+          const gifBytes = await readFile(input);
+          const gifHash = createHash('sha256').update(gifBytes).digest('hex');
+          const client = await db.connect();
+          try {
+            await client.query('begin');
+            await client.query('insert into file_blobs(file_id,data,sha256) values($1,$2,$3) on conflict(file_id) do update set data=excluded.data,sha256=excluded.sha256', [f.id, gifBytes, gifHash]);
+            await client.query('update files set attached=true,done=true where id=$1', [f.id]);
+            await client.query("insert into messages(chat_id,sender,body,file_id,file_name,size) values($1,$2,'GIF',$3,$4,$5)", [a.chat, targetBot.id, f.id, f.name, f.size]);
+            await client.query('commit');
+          } catch (error) { await client.query('rollback'); throw error; }
+          finally { client.release(); }
+        } else {
+          await makeGif(input, output, f.name);
+          const info = await stat(output);
+          if (!info.isFile() || !info.size) throw new Error('Converter produced an empty GIF');
+          const gifBytes = await readFile(output);
+          const gifHash = createHash('sha256').update(gifBytes).digest('hex');
+          const client = await db.connect();
+          try {
+            await client.query('begin');
+            await client.query("insert into files(id,owner,size,name,done,attached) values($1,$2,$3,'gif.gif',true,true)", [outputId, targetBot.id, info.size]);
+            await client.query('insert into file_blobs(file_id,data,sha256) values($1,$2,$3)', [outputId, gifBytes, gifHash]);
+            await client.query("insert into messages(chat_id,sender,body,file_id,file_name,size) values($1,$2,'GIF',$3,'gif.gif',$4)", [a.chat, targetBot.id, outputId, info.size]);
+            await client.query('commit');
+          } catch (error) { await client.query('rollback'); throw error; }
+          finally { client.release(); }
+          await q('delete from files where id=$1', [f.id]);
+          await unlink(input).catch(() => {});
+        }
         await q('delete from bot_state where user_id=$1', [me]);
         await notify(a.chat, targetBot.id, true, 'GIF آماده شد');
       } catch (error) {
