@@ -137,5 +137,6 @@ function App() {
   if (checkingSession) return <div className="payam-startup"><b>پیام</b><span>در حال آماده‌سازی گفتگوها…</span></div>;
   return <Auth />;
 }
-navigator.serviceWorker?.register('/sw.js').catch(() => {});\nif (navigator.storage?.persist) navigator.storage.persist().catch(() => false);
+navigator.serviceWorker?.register('/sw.js').catch(() => {});
+if (navigator.storage?.persist) navigator.storage.persist().catch(() => false);
 createRoot(document.getElementById('root')!).render(<><App /><InstallApp /><Dialog /></>);
