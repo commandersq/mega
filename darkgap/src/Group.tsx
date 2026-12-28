@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Bell, BellOff, Copy, Link2, MoreVertical, Search, Share2, UserPlus, Users } from 'lucide-react';
+import { ArrowRight, Bell, BellOff, Copy, Link2, MoreVertical, Search, Share2, UserPlus, Users, UserRound, Pencil, UserMinus, Trash2 } from 'lucide-react';
 import { call } from './api';
 import { tr } from './i18n';
 import { ask } from './dialog';
@@ -16,6 +16,8 @@ export default function Group({ room, me, edit, profile, close }: { room: Room; 
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<M | null>(null);
   const [access, setAccess] = useState<M | null>(null);
+  const [profileCard, setProfileCard] = useState<M | null>(null);
+  const [draftDenied, setDraftDenied] = useState<string[]>([]);
   const [nick, setNick] = useState('');
   const [saving, setSaving] = useState(false);
   const [notifications, setNotifications] = useState(() => !localStorage.getItem('muted')?.split(',').filter(Boolean).includes(room.id));
@@ -23,13 +25,13 @@ export default function Group({ room, me, edit, profile, close }: { room: Room; 
   const owner = role === 'owner', admin = owner || role === 'admin', group = room.kind === 'group';
   const canKick = owner || (admin && !room.members.find(m => m.user_id === me)?.denied.includes('kick'));
   const [logs, setLogs] = useState<{ id: string; action: string; at: string; actor: string; target: string | null }[] | null>(null);
-  const perms = [['delete', 'حذف پیام'], ['invite', 'افزودن عضو'], ['kick', 'حذف عضو'], ['ban', 'بن کردن'], ['mute', 'بستن ارسال'], ['info', 'ویرایش اطلاعات'], ['pin', 'سنجاق']];
+  const perms = [['send_message','ارسال پیام'],['send_media','ارسال رسانه'],['send_stickers','ارسال استیکر و گیف'],['send_link','ارسال لینک'],['delete','حذف پیام‌ها'],['invite','افزودن اعضا'],['kick','حذف اعضا'],['add_admin','افزودن مدیر جدید'],['pin','سنجاق پیام'],['info','تغییر اطلاعات گروه'],['story','افزودن استوری'],['call','شروع تماس'],['call_manage','مدیریت تماس']];
   const act = (event: string, args: object) => call(event, { chat: room.id, ...args }).then(() => { setError(''); setMenu(''); if (banned) load(); }, e => setError(e.message));
   const load = () => call<{ id: string; username: string }[]>('banned', { chat: room.id }).then(setBanned, e => setError(e.message));
   useEffect(() => { setBanned(null); setMenu(''); setTab('members'); setSearch(''); setNotifications(!localStorage.getItem('muted')?.split(',').filter(Boolean).includes(room.id)); }, [room.id]);
   const toggleNotifications = () => { const muted = localStorage.getItem('muted')?.split(',').filter(Boolean) || []; const next = muted.includes(room.id) ? muted.filter(id => id !== room.id) : [...muted, room.id]; localStorage.setItem('muted', next.join(',')); setNotifications(!next.includes(room.id)); };
-  const item = (label: string, action: string, user: string) => <button onClick={() => { setSelected(null); act('moderate', { user, action }); }}>{tr(label)}</button>;
-  const saveAccess = async () => { if (!access) return; setSaving(true); try { await call('adminTitle', { chat: room.id, user: access.user_id, title: nick }); setAccess(null); setSelected(null); setError(''); } catch (e: any) { setError(e.message || 'خطا'); } finally { setSaving(false); } };
+  const item = (label: string, action: string, user: string) => <button onClick={async () => { setSelected(null); await act('moderate', { user, action }); }}>{tr(label)}</button>;
+  const saveAccess = async () => { if (!access) return; setSaving(true); try { for (const [key] of perms) { const wasDenied = access.denied.includes(key), nowDenied = draftDenied.includes(key); if (wasDenied !== nowDenied) await call('setPerm', { chat: room.id, user: access.user_id, perm: key, on: !nowDenied }); } await call('adminTitle', { chat: room.id, user: access.user_id, title: nick }); setAccess(null); setSelected(null); setError(''); } catch (e: any) { setError(e.message || 'خطا'); } finally { setSaving(false); } };
   const filtered = useMemo(() => room.members.filter(m => (m.profiles.display || m.profiles.username).toLowerCase().includes(search.toLowerCase())), [room.members, search]);
   const admins = room.members.filter(m => m.role !== 'member');
   const memberRow = (m: M) => <div key={m.user_id} className="group-profile-member-wrap">
@@ -45,15 +47,22 @@ export default function Group({ room, me, edit, profile, close }: { room: Room; 
     <div className="group-profile-top"><button className="round" onClick={() => setAccess(null)}><ArrowRight /></button><span>{tr('دسترسی ادمین')}</span><span /></div>
     <div className="admin-access-user">{access.profiles.avatar ? <img src={access.profiles.avatar} alt="" /> : <i style={{background:access.profiles.name_color || '#777'}}>{access.profiles.username[0]?.toUpperCase()}</i>}<div><b>{access.profiles.display || access.profiles.username}</b><small>{access.role === 'bot' ? tr('ربات') : tr('ادمین')}</small></div></div>
     <section className="admin-access-nick"><label>{tr('عنوان اختصاصی')}</label><input maxLength={30} value={nick} onChange={e => setNick(e.target.value)} placeholder={tr('عنوان دلخواه را وارد کنید...')} /><div><span>{tr('این عنوان کنار نام نمایش داده می‌شود.')}</span><b>{nick.length}/30</b></div></section>
-    <section className="admin-access-perms">{[['delete','حذف پیام‌ها'],['invite','افزودن اعضا'],['kick','حذف اعضا'],['ban','مسدودسازی اعضا'],['mute','محدودکردن ارسال'],['info','تغییر اطلاعات گروه'],['pin','سنجاق پیام']].map(([key,label]) => <button key={key} onClick={() => { const on=access.denied.includes(key); void call('setPerm',{chat:room.id,user:access.user_id,perm:key,on}).then(()=>setAccess({...access,denied:on?access.denied.filter(x=>x!==key):[...access.denied,key]}),e=>setError(e.message)); }}><b>{tr(label)}</b><span className={'group-toggle'+(!access.denied.includes(key)?' on':'')}>{!access.denied.includes(key) ? '✓' : ''}</span></button>)}</section>
+    <section className="admin-access-perms">{perms.map(([key,label]) => <button key={key} onClick={() => setDraftDenied(old => old.includes(key) ? old.filter(x => x !== key) : [...old,key])}><b>{tr(label)}</b><span className={'group-toggle'+(!draftDenied.includes(key)?' on':'')}>{!draftDenied.includes(key) ? '✓' : ''}</span></button>)}</section>
     <div className="admin-access-save"><button className="primary" disabled={saving} onClick={saveAccess}>{saving ? tr('در حال ذخیره...') : tr('ذخیره تغییرات')}</button></div>
   </div>;
   if (selected) return <div className="group-member-actions-backdrop" onClick={() => setSelected(null)}><div className="group-member-actions" onClick={e => e.stopPropagation()}>
-    <button onClick={() => { profile(selected.profiles.username); setSelected(null); }}>{tr('مشاهده پروفایل')}</button>
-    {selected.role === 'admin' && owner && <button onClick={() => { setNick(selected.custom_title || ''); setAccess(selected); setSelected(null); }}>{tr('ویرایش دسترسی')}</button>}
-    {selected.role === 'member' && owner && <button onClick={() => item('ادمین کردن','admin',selected.user_id)}>{tr('افزودن به مدیران')}</button>}
-    {selected.role === 'admin' && owner && <button onClick={() => item('حذف از مدیران','unadmin',selected.user_id)}>{tr('حذف از مدیران گروه')}</button>}
-    {selected.role !== 'owner' && canKick && (owner || selected.role === 'member') && <button className="danger" onClick={() => item('حذف از گروه','kick',selected.user_id)}>{tr('حذف از گروه')}</button>}
+    <button onClick={() => { setProfileCard(selected); setSelected(null); }}><UserRound size={20}/>{tr('مشاهده پروفایل')}</button>
+    {selected.role === 'admin' && owner && <button onClick={() => { setNick(selected.custom_title || ''); setDraftDenied([...selected.denied]); setAccess(selected); setSelected(null); }}><Pencil size={20}/>{tr('ویرایش دسترسی')}</button>}
+    {selected.role === 'member' && owner && <button onClick={() => item('ادمین کردن','admin',selected.user_id)}><UserPlus size={20}/>{tr('افزودن به مدیران')}</button>}
+    {selected.role === 'admin' && owner && <button onClick={() => item('حذف از مدیران','unadmin',selected.user_id)}><UserMinus size={20}/>{tr('حذف از مدیران گروه')}</button>}
+    {selected.role !== 'owner' && canKick && (owner || selected.role === 'member') && <button className="danger" onClick={() => item('حذف از گروه','kick',selected.user_id)}><Trash2 size={20}/>{tr('حذف از گروه')}</button>}
+  </div></div>;
+  if (profileCard) return <div className="group-member-actions-backdrop" onClick={() => setProfileCard(null)}><div className="group-member-profile-card" onClick={e => e.stopPropagation()}>
+    <button className="group-member-profile-close" onClick={() => setProfileCard(null)}>×</button>
+    {profileCard.profiles.avatar ? <img className="group-member-profile-avatar" src={profileCard.profiles.avatar} alt="" /> : <i className="group-member-profile-avatar" style={{background:profileCard.profiles.name_color || '#777'}}>{(profileCard.profiles.display || profileCard.profiles.username)[0]?.toUpperCase()}</i>}
+    <h3>{profileCard.profiles.display || profileCard.profiles.username}<Badge user={profileCard.profiles.username} verified={profileCard.profiles.verified}/></h3>
+    <p dir="ltr">@{profileCard.profiles.username}</p>
+    <small>{profileCard.role === 'owner' ? tr('مالک گروه') : profileCard.role === 'admin' ? tr('مدیر گروه') : tr('عضو گروه')}</small>
   </div></div>;
   const link = room.link ? '@' + room.link : tr('لینک خصوصی');
   return <div className="page over group-profile-page">
